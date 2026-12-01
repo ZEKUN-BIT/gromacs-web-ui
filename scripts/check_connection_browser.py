@@ -48,6 +48,9 @@ def inspect_connection(page):
         expect(notice).to_be_visible()
         page.locator("#retry-task-sync").click(force=True)
 
+    assert not page.evaluate("new URL(testStreams.at(-1).url, location.href).searchParams.has('job_id')")
+    page.locator('[data-workspace-view="detail"]').click()
+    page.wait_for_function("new URL(testStreams.at(-1).url, location.href).searchParams.has('job_id')")
     total = streams()
     expect(status).to_have_text("正在连接实时更新…")
     expect(synced).to_have_attribute("hidden", "")
@@ -199,12 +202,18 @@ def inspect_connection(page):
     expect(page.locator(".job-item")).to_have_count(2)  # Visible-page history refresh completed.
     page.wait_for_function("testStreams.at(-1).readyState === 1", polling=10)
     streams(total=total + 1)
+    page.locator('[data-workspace-view="compose"]').click()
+    assert not page.evaluate("new URL(testStreams.at(-1).url, location.href).searchParams.has('job_id')")
+    page.locator('[data-workspace-view="detail"]').click()
+    page.wait_for_function("new URL(testStreams.at(-1).url, location.href).searchParams.get('log_offset') === '6'")
+    assert page.evaluate("new URL(testStreams.at(-1).url, location.href).searchParams.get('log_generation')") == "gen-2"
     print("PASS task stream events, stale-source isolation, heartbeat deadline, backoff, manual recovery and offline/visibility lifecycle")
 
 
 def inspect_log_viewer(page, artifact_dir=None):
     """Exercise the open desktop panel without starting a simulation or using a real clipboard."""
     page.locator('[data-workspace-view="detail"]').click()
+    page.wait_for_function("new URL(testStreams.at(-1).url, location.href).searchParams.get('job_id') === 'product-1'")
     panel = page.locator('.task-log-panel')
     log, search, follow = (page.locator(f'#{key}') for key in ('job-log', 'log-search', 'log-follow'))
     counter = page.locator('#log-count')
@@ -326,6 +335,7 @@ def inspect_log_viewer(page, artifact_dir=None):
     expect(follow).to_be_checked()
     expect(log).to_be_empty()
     expect(page.locator('#copy-log')).to_be_disabled()
+    page.wait_for_function("new URL(testStreams.at(-1).url, location.href).searchParams.get('job_id') === 'product-2'")
     append('Step 1: new task only', reset=True)
     expect(log.locator('.log-step')).to_have_text('Step 1')
     expect(log).to_have_text('Step 1: new task only')

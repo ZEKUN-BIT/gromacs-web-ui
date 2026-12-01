@@ -50,15 +50,9 @@ body.sidebar-collapsed .rail { display: none; }
 .job-actions .job-action::before { width: 14px; height: 14px; }
 .job-time { white-space: nowrap; }
 .rail .job-select strong { color: var(--ink); }
-.rail .badge { border: 0; padding: 0; border-radius: 0; font-size: var(--text-xs); font-weight: 400; background: transparent; color: var(--muted); }
-.rail .badge.completed { color: var(--green); background: transparent; }
-.rail .badge.running { color: var(--blue); background: transparent; }
-.rail .badge.failed { color: var(--red); background: transparent; }
-.rail .badge.queued { color: var(--amber); }
-.job-item.active .job-meta small, .rail .job-item.active .badge { color: color-mix(in srgb, var(--muted) 80%, var(--ink)); }
-.rail .job-item.active .badge.completed, .rail .job-item.active .badge.running { color: color-mix(in srgb, var(--green) 80%, var(--ink)); }
-.rail .job-item.active .badge.queued { color: color-mix(in srgb, var(--amber) 80%, var(--ink)); }
-.rail .job-item.active .badge.failed, .job-item.active .job-action.danger { color: color-mix(in srgb, var(--red) 80%, var(--ink)); }
+.rail .badge { border: 0; padding: 0; border-radius: 0; font-size: var(--text-xs); font-weight: 400; background: transparent; color: var(--status-fg, var(--muted)); }
+.job-item.active .job-meta small, .rail .job-item.active .badge { color: var(--status-fg, color-mix(in srgb, var(--muted) 78%, var(--ink))); }
+.job-item.active .job-action.danger { color: var(--red); }
 .rail .jobs-pager { margin: 0; padding: 8px 16px; border-top: 1px solid var(--line-soft); }
 .jobs-pager .tool-button { background: transparent; border-color: transparent; font-size: var(--text-xs); padding: 4px 6px; }
 .jobs-pager #jobs-page-status { color: var(--muted); font-size: var(--text-xs); }
@@ -100,7 +94,7 @@ body.sidebar-collapsed .rail { display: none; }
 #manual-compose .section-intro, #manual-compose .draft-bar { grid-area: 2 / 1; }
 .section-intro { display: none; }
 #manual-compose .section-head:has(#draft-status:empty) .section-intro { display: block; align-self: center; margin: 0; color: var(--muted); font-size: var(--text-sm); }
-#manual-compose-title::before { width: 21px; height: 21px; margin-right: 10px; color: var(--green); }
+#manual-compose-title::before { width: 21px; height: 21px; margin-right: 10px; color: var(--accent); }
 .draft-bar { justify-content: flex-start; gap: 12px; margin: 0; min-height: 28px; }
 /* Saving on blur must not move an action between pointerdown and mouseup. */
 .draft-bar:has(#draft-status:empty) { visibility: hidden; }
@@ -169,10 +163,10 @@ body.sidebar-collapsed .rail { display: none; }
 .phased-guide .phase-start::after { top: 50px; }
 .phased-guide .guide-phase-label { display: block; margin: 0 0 8px -28px; font-size: var(--text-xs); font-weight: 600; line-height: 18px; color: var(--ink); }
 .guide-hint { border: 0; background: var(--field); font-weight: 500; line-height: 1.6; }
-.workflow-guide[data-ready="true"] .guide-hint { background: var(--acid-soft); }
+.workflow-guide[data-ready="true"] .guide-hint { background: var(--success-soft); }
 .requirement-chip { border-color: var(--line); background: var(--panel); font-weight: 500; }
 .requirement-chip small { font-weight: 500; }
-.requirement-chip.met { border-color: var(--green); background: var(--acid-soft); }
+.requirement-chip.met { border-color: var(--success); background: var(--success-soft); }
 .dropzone { min-height: 136px; padding: 20px 14px; gap: 8px; border: 1px dashed color-mix(in srgb, var(--blue) 30%, var(--line)); border-radius: var(--radius-sm); }
 .dropzone { background: var(--panel); }
 .dropzone:hover { background: var(--cyan-soft); }
@@ -314,7 +308,7 @@ body.sidebar-collapsed .rail { display: none; }
 #log-count:empty { display: none; }
 #log-prev::before { transform: rotate(180deg); }
 .log-follow { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); font-size: var(--text-sm); cursor: pointer; }
-.log-follow input { width: 16px; height: 16px; margin: 0; accent-color: var(--green); }
+.log-follow input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
 .log-export { margin-inline-start: auto; padding-inline-start: var(--space-md); border-inline-start: 1px solid var(--line); }
 .task-log-panel .terminal { overscroll-behavior: contain; overflow-anchor: none; }
 .terminal mark { background: #41564b; color: #f2fff5; }

@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import json
 import mimetypes
-import re
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
@@ -32,14 +31,16 @@ def check_browser(artifact_dir: Path | None = None) -> None:
         }
         for index in range(60)
     ]
+    comparison_residues = [
+        {"chain": "A", "resid": i, "icode": "B" if i == 55 else "", "reference_names": ["ALA"],
+         "comparison_names": ["VAL" if i == 55 else "GLY"], "displacement_nm": {"difference": (i - 2) / 100},
+         "contact_occupancy": {"difference": -0.125},
+         **({"rmsf_nm": {"difference": -1 if i == 1 else (55 - i) / 100}} if i != 54 else {})}
+        for i in range(1, 56)
+    ]
     requests: list[tuple[str, str]] = []
     errors: list[str] = []
-    main_source = (APP / "static/js/main.js").read_text()
-    core_match = re.search(r'"(\./core\.js\?[^\"]+)"', main_source)
-    form_match = re.search(r'"(\./form\.js\?[^\"]+)"', main_source)
-    assert core_match and form_match
-    core_url = "/static/js/" + core_match.group(1).removeprefix("./")
-    form_url = "/static/js/" + form_match.group(1).removeprefix("./")
+    core_url = form_url = "/static/ui/workbench.js"
 
     def fixture(route) -> None:
         parsed = urlsplit(route.request.url)
@@ -85,13 +86,14 @@ def check_browser(artifact_dir: Path | None = None) -> None:
             search = query.get("search", [""])[0]
             matches = [job for job in jobs if search.lower() in (job["name"] + " " + job["id"]).lower()]
             offset = int(query.get("offset", ["0"])[0])
-            payload = {"jobs": matches[offset : offset + 50], "total": len(matches), "has_more": offset + 50 < len(matches)}
+            assert query["include_total"] == ["false"]
+            payload = {"jobs": matches[offset : offset + 50], "total": None, "has_more": offset + 50 < len(matches)}
         elif path == "/api/research/compare":
             assert route.request.post_data_json == {"reference_jobs": ["job-00"], "comparison_jobs": ["job-55"]}
             unsafe_name = '<img src="/unexpected" onerror="window.researchInjected=true">'
             reference, other = {"id": "job-00", "name": unsafe_name}, {"id": "job-55", "name": "对照来源"}
             warning = f"来源 {unsafe_name} (job-00)：取样少于 50 帧，分布和占有率估计可能不稳定。"
-            payload = {"reference": [reference], "comparison": [other], "metrics": [], "residues": [], "protocol": [], "warnings": [warning],
+            payload = {"reference": [reference], "comparison": [other], "metrics": [], "residues": comparison_residues, "protocol": [], "warnings": [warning],
                        "sources": [{"job": reference, "group": "reference", "frames": 25, "window_ns": [10.5, 99.5], "warnings": [warning]},
                                    {"job": other, "group": "comparison", "frames": 100, "window_ns": [10, 100], "warnings": []}]}
         elif path.startswith("/api/jobs/"):
@@ -106,11 +108,22 @@ def check_browser(artifact_dir: Path | None = None) -> None:
             elif parts[4] == "plots":
                 payload = {"plots": [], "metrics": [], "replicas": []}
             elif parts[4] == "research":
-                route.fulfill(status=404, content_type="application/json", body=json.dumps({"detail": "合成任务无研究报告"}))
-                return
+                summary = {"mean": 0.2, "p05": 0.1, "p95": 0.3, "late_minus_early": 0.05}
+                payload = {
+                    "job": job, "frames": 2, "window_ns": [1, 2], "fit_group": "Protein", "warnings": [],
+                    "summary": {"ca_rmsd_nm": summary, "ca_rg_nm": summary, "ligand_rmsd_nm": summary},
+                    "timeseries": {"time_ns": [1, 2], "ca_rmsd_nm": [0, 0.2], "ligand_rmsd_nm": [0, 0.1]},
+                    "pca": {"explained_variance": [0.7, 0.3], "projection_nm": [[0, 0], [1, 1]]},
+                    "binding": {"resname": "LIG", "heavy_atoms": 5, "cutoff_nm": 0.4, "contact_frame_fraction": 0.5, "initial_contact_residues": 2},
+                    "residues": [{"chain": "A", "resid": i, "resname": "ALA", "rmsf_nm": i / 100,
+                                  "displacement_nm": i / 50, "contact_occupancy": 0.4} for i in range(1, 56)],
+                }
         if path.startswith("/api/"):
             assert payload is not None, f"Unexpected API call: {route.request.method} {path}"
-            route.fulfill(status=200, content_type="application/json", body=json.dumps(payload))
+            headers = {"X-Job-Snapshot": "b" * 64} if path == "/api/jobs/job-00" else {}
+            if path == "/api/jobs":
+                headers["X-Jobs-Snapshot"] = "a" * 64
+            route.fulfill(status=200, content_type="application/json", headers=headers, body=json.dumps(payload))
             return
         target = APP / "templates/index.html" if path == "/" else APP / path.lstrip("/")
         target = target.resolve()
@@ -125,6 +138,8 @@ def check_browser(artifact_dir: Path | None = None) -> None:
         try:
             for width, height in ((1440, 1000), (1280, 800)):
                 page = browser.new_page(viewport={"width": width, "height": height})
+                detail_requests = []
+                page.on("request", lambda req: detail_requests.append(req.url) if urlsplit(req.url).path == "/api/jobs/job-00" else None)
                 page.on("pageerror", lambda error: errors.append(str(error)))
                 page.route(f"{ORIGIN}/**", fixture)
                 page.add_init_script("""
@@ -136,6 +151,9 @@ def check_browser(artifact_dir: Path | None = None) -> None:
                 """)
                 page.goto(ORIGIN, wait_until="networkidle")
                 expect(page.locator(".job-item")).to_have_count(50)
+                assert "jobs_snapshot=" in page.evaluate("window.testStreams[0].url")
+                assert not detail_requests
+                assert not page.evaluate("new URL(testStreams.at(-1).url, location.href).searchParams.has('job_id')")
                 expect(page.locator("#manual-compose")).to_be_visible()
                 expect(page.locator("#agent-panel")).to_be_hidden()
                 expect(page.locator("#detail-view")).to_be_hidden()
@@ -147,11 +165,24 @@ def check_browser(artifact_dir: Path | None = None) -> None:
                 expect(page.locator("#manual-compose")).to_be_hidden()
                 expect(page.locator("#submit-job")).to_be_hidden()
                 expect(page.locator("#open-agent")).to_have_attribute("aria-pressed", "true")
+                assert not detail_requests
                 page.locator("#agent-message").fill("切换视图保留未发送的提问")
                 page.locator('[data-workspace-view="detail"]').click()
                 expect(page.locator("#agent-panel")).to_be_hidden()
                 expect(page.locator("#detail-view")).to_be_visible()
+                page.wait_for_function("window.testStreams.at(-1)?.url.includes('detail_snapshot=')")
+                assert "jobs_snapshot=" in page.evaluate("window.testStreams.at(-1).url")
+                page.evaluate("""() => window.testStreams.at(-1).dispatchEvent(new MessageEvent('job-patch', {
+                    data: JSON.stringify({id: 'job-00', base: 0, set: {name: '实时名称'}, remove: ['params']})
+                }))""")
+                expect(page.locator("#active-job-title")).to_have_text("实时名称")
+                page.evaluate("""() => window.testStreams.at(-1).dispatchEvent(new MessageEvent('job-patch', {
+                    data: JSON.stringify({id: 'job-00', base: 1, set: {name: '合成测试任务 00', params: {}}, remove: []})
+                }))""")
+                expect(page.locator("#active-job-title")).to_have_text("合成测试任务 00")
                 page.locator('[data-workspace-view="compose"]').click()
+                assert len(detail_requests) == 1
+                assert not page.evaluate("new URL(testStreams.at(-1).url, location.href).searchParams.has('log_tail')")
                 expect(page.locator("#job-name")).to_have_value("切换视图保留模拟草稿")
                 assert page.locator("#files").evaluate("node => node.files[0].name") == "retained.pdb"
                 page.locator("#open-agent").click()
@@ -246,18 +277,37 @@ def check_browser(artifact_dir: Path | None = None) -> None:
                 # Report selection searches the whole catalog, retaining chosen
                 # reference/comparison jobs across both pages and searches.
                 page.locator('[data-detail-tab="research"]').click()
+                report = page.locator("#research-results")
+                expect(report.get_by_role("group", name="研究取样信息")).to_contain_text("Protein")
+                expect(report.locator('canvas[data-drawn="true"]')).to_have_count(2)
+                report.get_by_role("button", name="下一页").click()
+                expect(report.locator(".research-residue-rows tbody tr")).to_have_count(5)
+                report.get_by_label("研究残基排序").select_option("sequence")
+                expect(report.locator(".research-residue-rows tbody tr").first).to_contain_text("A:1")
+                report.get_by_label("筛选研究残基").fill("A 55")
+                expect(report.locator(".research-residue-rows tbody tr")).to_have_count(1)
+                page.locator('[data-research-tab="binding"]').click()
+                expect(report.get_by_label("筛选研究残基")).to_have_value("")
+                expect(report.get_by_role("columnheader", name="接触占有率 (%)")).to_be_visible()
+                page.locator('[data-research-tab="conformation"]').click()
+                expect(report.get_by_label("筛选研究残基")).to_have_value("A 55")
                 page.locator('[data-research-tab="comparison"]').click()
-                expect(page.locator("#research-reference option")).to_have_count(50)
+                expect(page.locator("#research-reference option")).to_have_count(51)
+                expect(page.locator("#research-reference")).to_have_values(["job-55"])
                 page.locator("#research-reference").select_option("job-00")
                 page.locator("#research-catalog-next").click()
                 expect(page.locator("#research-other option")).to_have_count(10)
                 expect(page.locator("#research-reference")).to_have_values(["job-00"])
                 page.locator("#research-other").select_option("job-55")
                 page.locator("#research-catalog-search").fill("job-57")
-                expect(page.locator("#research-catalog-status")).to_contain_text("1 个报告")
+                expect(page.locator("#research-catalog-status")).to_contain_text("第 1–1 条报告")
                 expect(page.locator("#research-reference")).to_have_values(["job-00"])
                 expect(page.locator("#research-other")).to_have_values(["job-55"])
                 expect(page.locator('#research-other option[value="job-57"]')).to_have_count(1)
+                def table_resources():
+                    return page.evaluate("performance.getEntriesByType('resource').map(r => r.name).filter(n => n.includes('/ResidueComparisonTable-'))")
+
+                assert not table_resources()
                 page.locator('#research-compare-form button[type="submit"]').click()
                 comparison = page.locator("#research-compare-results")
                 expect(comparison).to_contain_text("来源轨迹与实际取样范围")
@@ -265,6 +315,38 @@ def check_browser(artifact_dir: Path | None = None) -> None:
                 expect(comparison).to_contain_text("取样少于 50 帧")
                 expect(comparison).to_contain_text("10.500–99.500")
                 expect(comparison.locator("table").first.locator("tbody tr").first).to_contain_text("25")
+                differences = comparison.get_by_role("region", name="残基差异")
+                table = differences.get_by_role("table", name="残基差异")
+                rows = table.locator("tbody tr")
+                expect(rows).to_have_count(50)
+                assert table_resources()[0].startswith(f"{ORIGIN}/static/ui/")
+                expect(rows.first).to_contain_text("-1.000")
+                differences.get_by_role("button", name="下一页").click()
+                expect(rows).to_have_count(5)
+                expect(rows.last).to_contain_text("不可计算")
+                search = differences.get_by_role("searchbox")
+                search.fill("val")
+                expect(rows).to_have_count(1)
+                expect(rows.first).to_contain_text("A:55B")
+                expect(rows.first).to_contain_text("-12.5")
+                expect(differences.get_by_role("status")).to_contain_text("第 1 / 1 页 · 1 / 55")
+                search.fill("无匹配")
+                expect(table).to_contain_text("没有匹配的残基")
+                search.fill("")
+                rmsf = table.get_by_role("columnheader", name="ΔRMSF (nm)")
+                rmsf.get_by_role("button").press("Enter")
+                expect(rmsf).to_have_attribute("aria-sort", "ascending")
+                expect(rows.first.locator("td").nth(2)).to_have_text("0.000")
+                differences.get_by_role("button", name="下一页").click()
+                expect(rows.last.locator("td").nth(2)).to_have_text("不可计算")
+                displacement = table.get_by_role("columnheader", name="Δ前后位移 (nm)")
+                displacement.get_by_role("button").click()
+                expect(rows.first.locator("td").nth(3)).to_have_text("0.530")
+                displacement.get_by_role("button").click()
+                expect(rows.first.locator("td").nth(3)).to_have_text("-0.010")
+                with page.expect_download() as exported:
+                    comparison.get_by_role("button", name="下载完整比较 JSON").click()
+                assert json.loads(exported.value.path().read_text())["residues"] == comparison_residues
                 expect(comparison.locator("img")).to_have_count(0)
                 assert not page.evaluate("Boolean(window.researchInjected)")
                 assert not page.evaluate("document.documentElement.scrollWidth > window.innerWidth")
@@ -435,7 +517,10 @@ def check_browser(artifact_dir: Path | None = None) -> None:
             expect(page.locator("#log-notice")).to_contain_text("已保留日志")
             expect(page.locator("#log-notice")).to_contain_text("服务端轮转可能省略更早内容")
             expect(page.locator("#download-log")).to_have_attribute("href", "/api/jobs/job-00/download?path=run.log")
-            # Old closed connections must not append another task's log.
+            # Boot now opens one stream. Explicitly reconnect with its log cursor
+            # before delivering a late event from the retired connection.
+            page.evaluate("window.dispatchEvent(new Event('online'))")
+            assert page.evaluate("window.testStreams[0].readyState === 2 && window.testStreams.at(-1).url.includes('log_offset=2052')")
             page.evaluate("""() => window.testStreams[0].dispatchEvent(
                 new MessageEvent('log', {data: JSON.stringify({start: 2052, offset: 2057, text: 'WRONG'})}))""")
             expect(page.locator("#job-log")).to_have_text("tail")
@@ -452,6 +537,8 @@ def check_browser(artifact_dir: Path | None = None) -> None:
                         fixture(route)
 
                 page = browser.new_page(viewport={"width": 1440, "height": 1000})
+                detail_requests = []
+                page.on("request", lambda req: detail_requests.append(req.url) if urlsplit(req.url).path == "/api/jobs/job-00" else None)
                 page.on("pageerror", lambda error: errors.append(str(error)))
                 page.route(f"{ORIGIN}/**", unavailable_fixture)
                 page.add_init_script("""

@@ -171,18 +171,21 @@ def test_payload_omits_private_data_and_includes_runtime_plotting(tmp_path):
         assert {
             "app/main.py",
             "app/worker.py",
+            "app/upload_stream.py",
+            "app/job_sync.py",
+            "app/job_history.py",
             "app/agent_api.py",
             "app/agent_provider.py",
             "app/agent_service.py",
             "app/agent_tools.py",
             "app/static/agent.css",
-            "app/static/js/agent.js",
-            "app/static/js/agent-content.js",
+            "app/static/ui/entry.js",
+            "app/static/ui/workbench.js",
+            "app/static/ui/workbench-theme.css",
+            "app/static/ui/LICENSES.md",
+            "app/static/licenses/astryx-MIT.txt",
+            "app/static/licenses/stylex-MIT.txt",
             "app/static/structure.css",
-            "app/static/js/structure-data.js",
-            "app/static/js/structure-viewer.js",
-            "app/static/js/structure-worker.js",
-            "app/static/js/trajectory.js",
             "app/trajectory_preview.py",
             "app/trajectory_molecular.py",
             "app/trajectory_imaging.py",
@@ -212,10 +215,17 @@ def test_payload_omits_private_data_and_includes_runtime_plotting(tmp_path):
             "app/static/examples/index.html",
             "app/static/examples/summary.json",
         } <= names
-        assert not any(name.split("/")[0] in {"runtime", ".venv", "tests", ".env", "settings.json"} for name in names)
+        for suffix in ("js", "css"):
+            chunks = list((ROOT / "app/static/ui/assets").glob(f"*.{suffix}"))
+            assert chunks and all(path.relative_to(ROOT).as_posix() in names for path in chunks)
+        assert not any(
+            name.split("/")[0] in {"runtime", ".venv", "tests", ".env", "settings.json", "node_modules", "frontend"} for name in names
+        )
         assert not any("__pycache__" in name or "mdout" in name or "aki" in name for name in names)
         assert all(item.isreg() and not item.name.startswith("/") and ".." not in Path(item.name).parts for item in archive)
-    assert payload.stat().st_size < 1024**2
+        assert any(name.startswith("app/static/ui/assets/structure-worker-") and name.endswith(".js") for name in names)
+    # Includes the offline residue table (~14.5 kB gzip) and its notices.
+    assert payload.stat().st_size < 1176 * 1024
 
 
 def test_payload_limits_example_assets_and_help_to_public_allowlists(tmp_path):
@@ -289,7 +299,8 @@ def test_build_preserves_unicode_and_script_newlines_with_windows_text_defaults(
         assert b"\r" not in archive.read("GromacsConsole/release.json")
         assert b"\r" not in archive.read("GromacsConsole/application.sha256")
         with tarfile.open(fileobj=io.BytesIO(archive.read("GromacsConsole/application.tar.gz"))) as payload:
-            assert payload.getnames() == sorted(payload.getnames())
+            names = payload.getnames()
+            assert names == sorted(names, key=lambda name: (Path(name).suffix, Path(name).parts))
             assert payload.extractfile("app/static/说明.html").read() == html
             assert payload.extractfile("app/static/例子.css").read() == css
             assert payload.extractfile("docs/QUICKSTART.md").read() == (root / "docs/QUICKSTART.md").read_bytes()

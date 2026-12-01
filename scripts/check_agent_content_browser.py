@@ -4,12 +4,11 @@ from __future__ import annotations
 
 import argparse
 import json
-from pathlib import Path
 from urllib.parse import urlsplit
 
+from browser_component_fixture import component_bundle
 from playwright.sync_api import expect, sync_playwright
 
-MODULE = Path(__file__).resolve().parents[1] / "app/static/js/agent-content.js"
 ORIGIN = "http://gromacs.test"
 PAGE = """<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <title>AI message rendering check</title><main id="messages"></main></html>"""
@@ -28,7 +27,7 @@ def check() -> None:
                 if parsed.netloc == "gromacs.test" and parsed.path == "/":
                     route.fulfill(content_type="text/html", body=PAGE)
                 elif parsed.netloc == "gromacs.test" and parsed.path == "/agent-content.js":
-                    route.fulfill(content_type="text/javascript", body=MODULE.read_text())
+                    route.fulfill(content_type="text/javascript", body=component_bundle())
                 else:
                     unexpected_requests.append(route.request.url)
                     route.abort()
@@ -44,7 +43,7 @@ def check() -> None:
 
             def render(content, role="assistant", created_at=None):
                 page.evaluate(
-                    "message => document.querySelector('#messages').replaceChildren(window.renderMessage(message))",
+                    "message => window.renderMessage(message)",
                     {"content": content, "role": role, "created_at": created_at},
                 )
 

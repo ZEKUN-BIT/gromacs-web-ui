@@ -13,6 +13,10 @@ GROMACS Console is an independent project and is not endorsed by these projects.
 | Lucide icons | ISC; original Feather icons MIT | `app/static/icons/lucide/LICENSE` |
 | Ant Design Icons · DiffOutlined (`diff.svg` from [`@ant-design/icons-svg` 4.6.0](https://www.npmjs.com/package/@ant-design/icons-svg/v/4.6.0)) | MIT | `app/static/icons/ant-design/LICENSE` |
 | 3Dmol.js 2.5.5 | BSD 3-Clause; bundled dependency notices | `app/static/vendor/3dmol/LICENSE`, `app/static/vendor/3dmol/3Dmol.es6-min.js.LICENSE.txt` |
+| Astryx Core and Neutral theme | MIT | `app/static/licenses/astryx-MIT.txt` |
+| StyleX runtime | MIT | `app/static/licenses/stylex-MIT.txt` |
+| TanStack Table, TanStack Store (including React adapters) and use-sync-external-store | MIT | `app/static/ui/LICENSES.md` |
+| React, React DOM, Scheduler and FormatJS dependencies | MIT / BSD 3-Clause | `app/static/ui/LICENSES.md` (generated from the production bundle) |
 
 Font licenses permit redistribution subject to their conditions, including
 retention of notices and any reserved font names. Fonts are not relicensed under MIT.

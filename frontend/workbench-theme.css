@@ -1,0 +1,376 @@
+/* Workbench surfaces and Astryx share the same semantic palette. */
+#app[data-astryx-theme="neutral"] {
+  /* Keep the scheme with the tokens so the CSS compiler can resolve light-dark(). */
+  color-scheme: light dark;
+  --font-family-body: var(--sans);
+  --font-family-heading: var(--display);
+  --font-family-code: var(--mono);
+  --color-text-primary: var(--ink);
+  --color-text-secondary: var(--muted);
+  --color-background-surface: var(--panel);
+  --color-accent: var(--accent);
+  --color-accent-muted: var(--accent-soft);
+  --color-background-card: var(--panel);
+  --color-border: var(--line);
+  --color-border-emphasized: var(--control-line);
+  --color-on-accent: var(--on-accent);
+  --radius: 10px;
+  --rail-width: clamp(232px, 18vw, 280px);
+  color: var(--ink);
+  background: var(--paper);
+}
+
+.workspace-bar .workspace-brand {
+  gap: 16px;
+}
+.workspace-bar .workbench-wordmark { color: var(--ink); }
+.workbench-wordmark {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font: 740 19px/1 var(--display);
+  letter-spacing: -0.045em;
+}
+.workbench-wordmark .brand-symbol,
+.agent-empty .agent-welcome-mark {
+  display: grid;
+  place-items: center;
+  color: var(--on-accent);
+  background: var(--accent);
+  border: 0;
+  border-radius: var(--radius-element);
+}
+.brand-symbol {
+  width: 34px;
+  height: 34px;
+}
+.brand-symbol::before {
+  width: 23px;
+  height: 23px;
+}
+.shell-icon {
+  display: inline-flex;
+  align-items: center;
+}
+.shell-icon::before,
+.brand-symbol::before {
+  margin: 0;
+}
+.workspace-bar #project-filter {
+  flex: 0 1 156px;
+  width: 156px;
+  min-width: 100px;
+  height: 40px;
+  border-color: var(--line);
+  background-color: var(--panel);
+}
+.workspace-bar .workspace-search input {
+  height: 40px;
+  padding-inline-end: 82px;
+  border-color: var(--line-soft);
+}
+.workspace-search .search-shortcut {
+  position: absolute;
+  inset-inline-end: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.workspace-search .search-shortcut kbd {
+  position: static;
+  transform: none;
+  font: 11px/1.3 var(--mono);
+  color: var(--muted);
+}
+.workspace-bar .workspace-nav {
+  flex-shrink: 0;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--line-soft);
+  border-radius: 12px;
+  background: var(--field);
+  margin-inline-end: auto;
+}
+.workspace-bar .workspace-nav button {
+  min-height: 34px;
+  padding: 5px 12px;
+  border-radius: 8px;
+  color: var(--muted);
+  background: transparent;
+}
+.workspace-bar .workspace-nav button:hover {
+  color: var(--ink);
+  background: var(--panel);
+}
+.workspace-bar .workspace-nav button[aria-pressed="true"] {
+  color: color-mix(in srgb, var(--accent) 80%, var(--ink));
+  background: var(--selection);
+}
+.workspace-bar .workspace-nav .shell-icon::before {
+  width: 16px;
+  height: 16px;
+}
+.rail .job-item.active {
+  box-shadow: inset 3px 0 var(--accent);
+}
+.rail .job-item.active .job-select strong {
+  font-weight: 600;
+}
+
+.workspace :is(.structure-viewer, .detail-content, .parameter-column, .agent-panel) {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-element);
+}
+.workspace .detail-content,
+.composer-grid > .parameter-column {
+  background: var(--panel);
+}
+.workspace .structure-head {
+  padding-inline: 12px;
+}
+.workspace .structure-head > span:first-child {
+  font-weight: 600;
+  color: var(--ink);
+}
+.workspace .detail-tabs {
+  background: var(--panel);
+}
+.workspace :is(.section-head h2, .detail-title, .agent-dialog-head h2) {
+  font-family: var(--font-family-heading);
+  color: var(--ink);
+  letter-spacing: -0.025em;
+}
+.workspace .submission-bar {
+  padding-inline: var(--space-xl);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-element);
+}
+.workspace .astryx-button {
+  font-family: var(--font-family-body);
+}
+.workspace .astryx-button[data-variant="primary"]:enabled {
+  background-color: var(--accent);
+  color: var(--on-accent);
+}
+.workspace .astryx-button[data-variant="primary"]:enabled:hover {
+  background-color: color-mix(in srgb, var(--accent) 85%, var(--ink));
+}
+.workspace .astryx-button:disabled {
+  cursor: not-allowed;
+  color: var(--muted);
+  background-color: var(--field);
+}
+#app .astryx-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.agent-panel .agent-dialog-head {
+  background: var(--panel);
+  border-bottom-color: var(--line-soft);
+}
+.agent-panel .agent-compose-box {
+  background: var(--panel);
+  border-radius: var(--radius-element);
+}
+.agent-panel .agent-starters button {
+  border-radius: var(--radius-element);
+  border-inline-start: 3px solid var(--starter-accent);
+  border-top-width: 1px;
+  background: var(--panel);
+}
+
+/* Put the three starter actions directly below the welcome text, above the composer. */
+.agent-panel .agent-empty {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 3px 14px;
+  padding-block: 6px 14px;
+  text-align: start;
+}
+.agent-empty .agent-welcome-mark {
+  grid-row: 1 / 3;
+  margin: 0;
+}
+.agent-empty > :is(h3, p) {
+  grid-column: 2;
+  margin: 0;
+}
+.agent-empty .agent-starters {
+  grid-column: 1 / -1;
+  width: 100%;
+  margin-top: 14px;
+}
+.agent-panel .agent-starters button {
+  min-height: 88px;
+  padding: 14px 16px;
+  gap: 6px;
+}
+@media (max-height: 850px) {
+  .agent-scroll {
+    padding-block: 12px;
+  }
+  .agent-scroll .agent-config-notice {
+    margin-bottom: 10px;
+    padding-block: 8px;
+  }
+  .agent-scroll .agent-conversation-title {
+    margin-bottom: 8px;
+  }
+}
+@media (forced-colors: active) {
+  .workspace-bar .workspace-nav button[aria-pressed="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  .rail .job-item.active {
+    border-inline-start: 3px solid Highlight;
+  }
+}
+
+.parameter-finder {
+  width: min(560px, calc(100vw - 40px));
+}
+.parameter-finder input { width: 100%; }
+.parameter-finder :is(.finder-status, .finder-hint) { margin: 12px 0 8px; font-size: var(--text-sm); color: var(--muted); }
+.finder-results {
+  margin: 0;
+  padding: 0 3px;
+  list-style: none;
+  max-height: min(44vh, 360px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.finder-results button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 9px 8px;
+  border: 0;
+  border-bottom: 1px solid var(--line-soft);
+  color: var(--ink);
+  background: transparent;
+  text-align: start;
+}
+.finder-results button:is(:hover, :focus-visible) { background: var(--field); }
+.finder-results button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.finder-results code { display: block; font: var(--text-xs)/1.5 var(--mono); }
+.finder-results :is(code, small) { color: var(--muted); }
+
+/* The command bar stays distinct from the working surfaces in both schemes. */
+.workspace-bar {
+  background: var(--panel);
+  border-color: var(--line);
+  color: var(--ink);
+}
+.workspace-bar .workspace-brand { flex-basis: calc(var(--rail-width) - 24px); }
+.workspace-brand #toggle-sidebar { color: var(--muted); background: var(--field); }
+.workspace-bar .workspace-search { flex: 0 1 25rem; }
+.rail .rail-heading { min-height: 54px; }
+.rail .job-item { margin: 4px 8px 0; border: 1px solid transparent; border-radius: 8px; padding: 9px; }
+.rail .job-item.active { border-color: var(--line); }
+.rail .rail-footer { background: var(--panel); }
+.workbench-heading { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.heading-icon { display: grid; place-items: center; flex: none; width: 38px; height: 38px; background: var(--accent-soft); color: var(--accent); border: 1px solid var(--line-soft); border-radius: 10px; }
+.heading-icon::before { width: 21px; height: 21px; margin: 0; }
+.workspace .section-head, .workspace .detail-header { padding: 4px 0 14px; border-bottom: 1px solid var(--line); }
+#manual-compose .section-intro, #manual-compose .draft-bar { margin-inline-start: 50px; }
+.workspace .detail-title-block { display: grid; gap: 6px; }
+.detail-title-block .sync-summary { margin-inline-start: 50px; }
+
+/* Follow the reading and tab order: edit, check readiness, inspect geometry. */
+.compose-bench { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(280px, 1fr); gap: 0 16px; }
+.compose-bench .composer-grid { display: block; min-width: 0; }
+.compose-bench .parameter-column { border-radius: 12px 12px 0 0; }
+.compose-bench .submission-bar { grid-column: 1; margin: -1px 0 0; border-radius: 0 0 12px 12px; background: var(--field); flex-wrap: wrap; gap: 12px; }
+.compose-bench .structure-viewer { grid-column: 2; grid-row: 1 / 3; height: auto; }
+.parameter-column .dropzone { border: 1px dashed var(--control-line); background: var(--accent-soft); }
+
+/* Analysis pages get the full canvas. Only overview pairs live structure and metrics. */
+.workspace .detail-tabs { margin: 0 0 12px; padding: 4px; gap: 4px; border: 1px solid var(--line-soft); border-radius: 10px; }
+.workspace .detail-tabs button { flex: 1 1 auto; border: 0; border-radius: 6px; padding: 8px; min-height: 38px; color: var(--muted); }
+.workspace .detail-tabs button[aria-pressed="true"] { background: var(--selection); color: var(--ink); box-shadow: inset 0 -2px var(--accent); }
+.detail-workbench:not([data-active-tab="overview"]) { grid-template-columns: minmax(0, 1fr); }
+.detail-workbench:not([data-active-tab="overview"]) > .structure-viewer { display: none; }
+.detail-content .panel-head { border-bottom: 1px solid var(--line-soft); padding-bottom: 10px; }
+.detail-content .overview-heading h3 { display: block; }
+.detail-panel-body :is(.quality-panel, .plots-panel, .files-panel, #research-panel, #trajectory-panel) { padding: 18px; }
+.detail-content .plot-controls, .detail-content .trajectory-inputs { padding: 12px; border-radius: 8px; background: var(--field); }
+#job-metrics .workbench-metadata dl > div { border-block-start: 2px solid var(--line); }
+#detail-view > :is(.result-summary, .organization-panel, .task-log-panel) { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+
+@media (min-width: 1180px) {
+  .workspace .agent-panel:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr) clamp(168px, 14vw, 216px); grid-template-rows: auto minmax(0, 1fr) auto; }
+  .agent-dialog-head { grid-column: 1 / -1; }
+  .agent-panel .agent-session-tools { grid-column: 2; grid-row: 2 / 4; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 20px; padding: 24px 14px; border: 0; border-inline-start: 1px solid var(--line); background: var(--field); }
+  .agent-session-tools > label { display: grid; flex: none; }
+  .agent-session-tools .product-actions { display: grid; justify-content: stretch; }
+  .agent-session-tools .product-actions button { justify-content: flex-start; text-align: start; }
+  .agent-thread, .agent-composer { grid-column: 1; min-width: 0; }
+  .agent-thread { grid-row: 2; }
+  .agent-composer { grid-row: 3; }
+}
+.agent-thread { background: var(--field); }
+#app dialog:not(.confirm-modal), .confirm-modal .run-dialog { border-radius: 12px; border-block-start: 4px solid var(--accent); }
+#app .product-dialog-head { background: var(--field); }
+#app dialog::backdrop { background: rgb(9 27 36 / 62%); }
+
+@media (max-width: 1150px) {
+  .app-shell .workspace { padding-inline: 16px; }
+  .compose-bench { grid-template-columns: minmax(0, 1.6fr) minmax(230px, 1fr); gap: 0 10px; }
+  .workspace-bar .workspace-brand { flex-basis: auto; }
+}
+@media (max-width: 900px) {
+  .app-shell { grid-template-columns: minmax(0, 1fr); }
+  .app-shell .rail { position: static; height: auto; border: 1px solid var(--line); }
+  .rail .jobs-list { max-height: 36dvh; min-height: 0; }
+  .rail .rail-tools { display: flex; flex-wrap: wrap; }
+  .workspace-bar .workspace-search .search-shortcut { display: none; }
+  .workspace-bar .workspace-search input { padding-inline-end: 10px; }
+}
+@media (max-width: 740px) {
+  :root { --workspace-bar-height: 108px; }
+  .workspace-bar { display: grid; grid-template-columns: auto 1fr; grid-template-rows: 40px 40px; gap: 6px; padding: 9px 12px; }
+  .workspace-bar .workspace-brand { gap: 6px; }
+  .workbench-wordmark { font-size: 15px; gap: 4px; }
+  .workbench-wordmark .brand-symbol { display: none; }
+  .workspace-bar .workspace-nav { justify-self: end; margin: 0; gap: 1px; }
+  .workspace-bar .workspace-nav button { padding: 4px 6px; font-size: 13px; }
+  .workspace-bar .workspace-nav span:has(> .shell-icon) { display: none; }
+  .workspace-bar #project-filter { width: 100%; min-width: 0; }
+  .workspace-bar .workspace-search { width: 100%; }
+  .app-shell .workspace { padding: 12px 10px 24px; }
+  .compose-bench, .detail-workbench { grid-template-columns: minmax(0, 1fr); }
+  .compose-bench .structure-viewer { grid-column: 1; grid-row: auto; height: 340px; margin-top: 14px; }
+  .compose-bench .submission-bar { position: static; }
+  .compose-bench .parameter-column { height: auto; overflow: visible; padding: 14px; }
+  .parameter-column > .composer-toolbar { position: static; margin: -14px -14px 0; padding: 4px 10px; }
+  #manual-compose .section-head { flex-wrap: wrap; gap: 8px; }
+  #manual-compose .section-head > button { flex: none; }
+  .workspace .detail-header, .workspace .detail-analysis-actions { flex-wrap: wrap; max-width: none; }
+  .workspace .detail-title-block { flex-basis: 100%; }
+  .workspace .detail-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .workspace .detail-tabs button { min-width: 0; font-size: 13px; }
+  .detail-workbench .detail-content { height: auto; min-height: 260px; }
+  .detail-workbench #detail-structure:not([data-no-structures]) { height: 340px; }
+  .workspace .agent-panel { min-height: 680px; }
+  .agent-dialog-head, .agent-session-tools, .agent-composer { padding: 12px; }
+  .agent-session-tools, .agent-dialog-head { flex-wrap: wrap; gap: 8px; }
+  .agent-session-tools > label { flex-basis: 100%; }
+  .agent-scroll { padding: 12px; scrollbar-gutter: auto; }
+  .agent-panel .agent-starters { grid-template-columns: 1fr; }
+  .agent-panel .agent-starters button { min-height: 0; padding: 9px 12px; }
+  .start-guide ol, .agent-config-grid, .agent-saved-profiles, .analysis-input-grid { grid-template-columns: 1fr; }
+  .start-guide > summary > span { float: none; display: block; }
+  .workspace .panel-head, .file-tools, .agent-send-row { flex-wrap: wrap; }
+}
+
+@media (max-width: 360px) {
+  .workspace-bar .workbench-wordmark { font-size: 0; }
+  .workbench-wordmark .brand-symbol { display: grid; }
+}

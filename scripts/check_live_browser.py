@@ -66,10 +66,19 @@ def serve(runtime: Path, port: int, gmx: str) -> None:
 
 OBSERVERS = """(() => {
     window.liveEvents = [];
+    window.completedLogJobs = [];
     const Native = window.EventSource;
     window.EventSource = class extends Native {
         constructor(...args) { super(...args);
+            const jobId = new URL(this.url, location.href).searchParams.get('job_id');
             this.addEventListener('job', e => window.liveEvents.push(JSON.parse(e.data)));
+            this.addEventListener('job-patch', e => {
+                const {id, set} = JSON.parse(e.data);
+                if (set.status) window.liveEvents.push({id, status: set.status});
+            });
+            this.addEventListener('log', e => {
+                if (JSON.parse(e.data).text.includes('[worker] completed')) window.completedLogJobs.push(jobId);
+            });
         }
     };
     window.lab = {lcp: null, cls: 0, longTasks: []};
@@ -202,7 +211,8 @@ def check(artifact_dir: Path, gmx: str) -> None:
                         job = response.json()
                         expect(page.locator("#job-status")).to_have_attribute("data-state", "completed", timeout=120_000)
                         page.wait_for_function(
-                            "id => window.liveEvents.some(job => job.id === id && job.status === 'completed')",
+                            # A fast job may complete before the REST detail bootstrap. Its final log still arrives over SSE.
+                            "id => window.completedLogJobs.includes(id)",
                             arg=job["id"],
                             timeout=15_000,
                         )

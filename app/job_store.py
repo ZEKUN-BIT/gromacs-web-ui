@@ -15,11 +15,12 @@ from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager, nullcontext, suppress
 from datetime import datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 from uuid import uuid4
 
 from .files import LOG_ROTATION_PREFIX, ensure_under_root
 from .gromacs import Step, directory_slug, read_json, utc_now
+from .job_history import SUMMARY_FIELDS, initialize_history
 from .job_store_schema import JOBS_SCHEMA_SQL, PROCESS_REGISTRY_SQL
 
 if TYPE_CHECKING:
@@ -29,28 +30,13 @@ JOB_STATES = {"preparing", "queued", "running", "completed", "failed", "cancelle
 
 MAX_LOG_FILE_BYTES = int(os.environ.get("GROMACS_WEB_MAX_LOG_BYTES", str(100 * 1024**2)))
 MAX_PAGE_SNAPSHOTS = 64
-SUMMARY_FIELDS = (
-    "id",
-    "name",
-    "status",
-    "created_at",
-    "updated_at",
-    "workflow",
-    "directory_name",
-    "current_step",
-    "step_index",
-    "step_count",
-    "exit_code",
-    "error",
-    "progress_percent",
-    "simulation_progress",
-    "performance_ns_per_day",
-    "benchmark_results",
-    "project",
-    "tags",
-    "pinned",
-    "is_example",
-)
+
+
+class WorkspaceSnapshot(NamedTuple):
+    page: str
+    signature: str
+    token: bytes | None
+    changed_job: dict | None
 
 
 class JobStore:
@@ -67,6 +53,8 @@ class JobStore:
         self._analysis_parallel = max(1, min(16, int(analysis_parallel)))
         self._initialize_database()
         self._migrate_json_jobs()
+        with self._connect() as connection:
+            initialize_history(connection)
         self._initialize_process_registry()
         self._index_existing_research_reports()
         self._recover_maintenance_jobs()
@@ -153,29 +141,35 @@ class JobStore:
             connection.execute("INSERT INTO store_migrations VALUES('research_index_v1', ?)", (utc_now(),))
             connection.commit()
 
-    def research_page(self, limit: int = 50, offset: int = 0, search: str = "") -> dict:
+    def research_page(self, limit: int = 50, offset: int = 0, search: str = "", *, include_total: bool = True) -> dict:
         limit = max(1, min(200, limit))
         offset = max(0, offset)
-        literal = "%" + search.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
         where = (
             " FROM jobs j JOIN research_reports r ON r.job_id=j.id WHERE j.status='completed' "
-            "AND coalesce(json_extract(j.meta_json,'$.deletion_pending'),0)=0 "
-            "AND (j.id LIKE ? ESCAPE '\\' OR json_extract(j.meta_json,'$.name') LIKE ? ESCAPE '\\')"
+            "AND coalesce(json_extract(j.meta_json,'$.deletion_pending'),0)=0"
         )
+        bindings: tuple[str, ...] = ()
+        if term := search.strip():
+            literal = "%" + term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+            where += " AND (j.id LIKE ? ESCAPE '\\' OR json_extract(j.meta_json,'$.name') LIKE ? ESCAPE '\\')"
+            bindings = (literal, literal)
         with self._connect() as connection:
-            total = connection.execute("SELECT count(*)" + where, (literal, literal)).fetchone()[0]
+            total = None
+            if include_total:
+                connection.execute("BEGIN")  # Read the count and rows from the same SQLite snapshot.
+                total = connection.execute("SELECT count(*)" + where, bindings).fetchone()[0]
             rows = connection.execute(
                 "SELECT j.id,json_extract(j.meta_json,'$.name') AS name,j.created_at"
                 + where
                 + " ORDER BY j.created_at DESC,j.id DESC LIMIT ? OFFSET ?",
-                (literal, literal, limit, offset),
+                (*bindings, limit if include_total else limit + 1, offset),
             ).fetchall()
         return {
-            "jobs": [dict(row) for row in rows],
+            "jobs": [dict(row) for row in rows[:limit]],
             "total": total,
             "limit": limit,
             "offset": offset,
-            "has_more": offset + len(rows) < total,
+            "has_more": len(rows) > limit if total is None else offset + len(rows) < total,
         }
 
     def export_metadata(self, job_id: str) -> Path:
@@ -291,14 +285,20 @@ class JobStore:
             meta["worker_id"] = row["worker_id"]
         return meta
 
-    def get(self, job_id: str) -> dict:
+    def _check_job_path(self, job_id: str) -> None:
         if (self.jobs_root / job_id).is_symlink():
             raise FileNotFoundError(f"Task directory is a symbolic link: {job_id}")
         self.job_dir(job_id)
+
+    def get(self, job_id: str) -> dict:
+        self._check_job_path(job_id)
         with self._connect() as connection:
             row = connection.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone()
         if row is None:
             raise FileNotFoundError(job_id)
+        return self._job_detail(row)
+
+    def _job_detail(self, row: sqlite3.Row) -> dict:
         meta = self._decode(row)
         meta["skip_step_block_reason"] = self.skip_step_block_reason(meta)
         meta["can_skip_failed_step"] = meta["skip_step_block_reason"] is None
@@ -377,28 +377,51 @@ class JobStore:
     def list_page_snapshot(
         self, limit: int = 50, offset: int = 0, search: str = "", *, search_aliases: tuple[str, ...] = (), project: str = ""
     ) -> tuple[str, str]:
-        """Share immutable SSE payloads until any process changes the jobs table."""
+        snapshot = self.workspace_snapshot(limit=limit, offset=offset, search=search, search_aliases=search_aliases, project=project)
+        return snapshot.page, snapshot.signature
+
+    def workspace_snapshot(
+        self,
+        *,
+        limit: int,
+        offset: int,
+        project: str,
+        search: str = "",
+        search_aliases: tuple[str, ...] = (),
+        job_id: str | None = None,
+        known_token: bytes | None = None,
+    ) -> WorkspaceSnapshot:
+        """Read the page and selected job at one committed SQLite revision."""
         limit, offset, search = max(1, min(int(limit), 200)), max(0, int(offset)), search.strip()
         aliases = tuple(sorted(set(search_aliases))) if search else ()
         key = (limit, offset, search, aliases, project)
-        with self._snapshot_lock, self._connect() as connection:
-            # Pin the revision and page to the same SQLite read snapshot.
+        token = changed = None
+        if job_id:
+            self._check_job_path(job_id)
+        with self._connect() as connection:
             connection.execute("BEGIN")
             revision = connection.execute("SELECT revision FROM jobs_revision WHERE singleton=1").fetchone()[0]
-            cached = self._page_snapshots.get(key)
-            if cached is not None and cached[0] == revision:
+            with self._snapshot_lock:
+                cached = self._page_snapshots.get(key)
+                if cached is None or cached[0] != revision:
+                    page = self._list_page(connection, limit, offset, search, search_aliases=aliases, project=project)
+                    if search:
+                        page["search"] = search
+                    payload = json.dumps(page, ensure_ascii=False, separators=(",", ":"))
+                    signature = hashlib.sha256(payload.encode()).hexdigest()
+                    cached = (revision, payload, signature)
+                    self._page_snapshots[key] = cached
                 self._page_snapshots.move_to_end(key)
-                return cached[1], cached[2]
-            page = self._list_page(connection, limit, offset, search, search_aliases=aliases, project=project)
-            if search:
-                page["search"] = search
-            payload = json.dumps(page, ensure_ascii=False, sort_keys=True)
-            signature = hashlib.sha256(payload.encode("utf-8")).hexdigest()
-            self._page_snapshots[key] = (revision, payload, signature)
-            self._page_snapshots.move_to_end(key)
-            while len(self._page_snapshots) > MAX_PAGE_SNAPSHOTS:
-                self._page_snapshots.popitem(last=False)
-            return payload, signature
+                if len(self._page_snapshots) > MAX_PAGE_SNAPSHOTS:
+                    self._page_snapshots.popitem(last=False)
+            if job_id:
+                row = connection.execute("SELECT change_token FROM job_history WHERE id=?", (job_id,)).fetchone()
+                if row is None:
+                    raise FileNotFoundError(job_id)
+                token = row[0]
+                if token != known_token:
+                    changed = self._job_detail(connection.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone())
+        return WorkspaceSnapshot(cached[1], cached[2], token, changed)
 
     def _list_page(
         self, connection: sqlite3.Connection, limit: int, offset: int, search: str, *, search_aliases: tuple[str, ...], project: str
@@ -411,46 +434,27 @@ class JobStore:
             literal = "%" + search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
             fields = (
                 "id",
-                "status",
-                "json_extract(meta_json,'$.name')",
-                "json_extract(meta_json,'$.directory_name')",
-                "json_extract(meta_json,'$.workflow')",
-                "json_extract(meta_json,'$.project')",
-                "json_extract(meta_json,'$.tags')",
-                "json_extract(meta_json,'$.notes')",
+                "project",
+                "notes",
+                *(f"json_extract(summary,'$.{field}')" for field in ("status", "name", "directory_name", "workflow", "tags")),
             )
             filters.append("(" + " OR ".join(f"{field} LIKE ? ESCAPE '\\'" for field in fields) + ")")
             parameters.extend([literal] * len(fields))
             for alias in dict.fromkeys(search_aliases):
-                filters.append("(status = ? OR json_extract(meta_json,'$.workflow') = ?)")
+                filters.append("(json_extract(summary,'$.status') = ? OR json_extract(summary,'$.workflow') = ?)")
                 parameters.extend((alias, alias))
         conditions = ["(" + " OR ".join(filters) + ")"] if filters else []
         if project:
-            conditions.append("json_extract(meta_json,'$.project') = ?")
+            conditions.append("project = ?")
             parameters.append(project)
         where = " WHERE " + " AND ".join(conditions) if conditions else ""
-        # Project only public summary fields; commands and large input metadata
-        # never cross into Python for each history/SSE request.
-        projection_fields: builtins.list[str] = []
-        for field in SUMMARY_FIELDS:
-            value = field if field in {"id", "status", "created_at", "updated_at"} else f"json_extract(meta_json,'$.{field}')"
-            if field in {"pinned", "is_example"}:
-                value = (
-                    f"CASE json_type(meta_json,'$.{field}') WHEN 'true' THEN json('true') WHEN 'false' THEN json('false') ELSE {value} END"
-                )
-            projection_fields.extend((f"'{field}'", value))
-        projection = "json_object(" + ",".join(projection_fields) + ") AS summary_json"
-        total = int(connection.execute("SELECT count(*) FROM jobs" + where, parameters).fetchone()[0])
+        total = int(connection.execute("SELECT count(*) FROM job_history" + where, parameters).fetchone()[0])
         rows = connection.execute(
-            "SELECT "
-            + projection
-            + " FROM jobs"
-            + where
-            + " ORDER BY coalesce(json_extract(meta_json,'$.pinned'),0) DESC,created_at DESC,id DESC LIMIT ? OFFSET ?",
+            "SELECT summary FROM job_history" + where + " ORDER BY pinned DESC,created_at DESC,id DESC LIMIT ? OFFSET ?",
             [*parameters, limit, offset],
         ).fetchall()
         return {
-            "jobs": [json.loads(row["summary_json"]) for row in rows],
+            "jobs": [json.loads(row["summary"]) for row in rows],
             "limit": limit,
             "offset": offset,
             "total": total,

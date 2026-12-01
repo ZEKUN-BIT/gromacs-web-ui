@@ -28,9 +28,8 @@ def check_submission(artifact_dir: Path | None = None) -> None:
     pending_uploads = []
     recovered_job = {"id": "recovered-upload", "name": "恢复的上传任务", "status": "queued", "workflow": "run_tpr", "step_count": 1}
     errors = []
-    source = (APP / "static/js/main.js").read_text()
-    version = re.search(r"core\.js\?([^\"]+)", source).group(1)
-    urls = {name: f"/static/js/{name}.js?{version}" for name in ("form", "jobs", "core", "submission-validation")}
+    urls = dict.fromkeys(("form", "jobs", "core", "submission-validation"), "/static/ui/workbench.js")
+
 
     def fulfill(route, payload, status=200):
         route.fulfill(status=status, content_type="application/json", body=json.dumps(payload))

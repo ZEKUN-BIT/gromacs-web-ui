@@ -92,7 +92,8 @@ def _check_viewport(browser, width: int, height: int, artifact_dir: Path | None)
             payload = {"stages": []}
         elif path == "/api/research/jobs":
             assert method == "GET"
-            payload = {"jobs": [], "total": 0, "has_more": False}
+            reports = [] if state["deleted"] else [completed]
+            payload = {"jobs": reports, "total": len(reports), "has_more": False}
         elif path == "/api/jobs":
             assert method == "GET", "Storage regression must never submit or mutate a simulation"
             state["jobs_reads"] += 1
@@ -111,6 +112,9 @@ def _check_viewport(browser, width: int, height: int, artifact_dir: Path | None)
                 payload = {"files": job_files() if job["id"] == completed["id"] else [], "truncated": False}
             elif parts[4] == "summary":
                 payload = {"quality": [], "input_count": 0, "manifest": False}
+            elif parts[4] == "research":
+                route.fulfill(status=404, json={"detail": "合成任务无研究报告"})
+                return
             elif parts[4] == "plots":
                 payload = {"plots": [], "metrics": [], "replicas": []}
         elif path == "/api/storage":
@@ -210,6 +214,11 @@ def _check_viewport(browser, width: int, height: int, artifact_dir: Path | None)
         expect(page.locator(".job-item")).to_have_count(2)
         page.locator('[data-workspace-view="detail"]').click()
         expect(page.locator("#active-job-title")).to_have_text(MALICIOUS_NAME)
+        page.locator('[data-detail-tab="research"]').click()
+        page.locator('[data-research-tab="comparison"]').click()
+        for group in ("reference", "other"):
+            page.locator(f"#research-{group}").select_option(completed["id"])
+            expect(page.locator(f"#research-{group}")).to_have_values([completed["id"]])
         page.locator('[data-detail-tab="files"]').click()
         expect(page.locator('#output-files a[title="下载 nvt.trr"]')).to_have_count(1)
         page.locator("#open-storage").click()
@@ -252,11 +261,6 @@ def _check_viewport(browser, width: int, height: int, artifact_dir: Path | None)
         assert state["jobs_reads"] > jobs_reads and state["files_reads"] > files_reads, "main.js must refresh history and artifacts"
         assert len(state["cleanups"]) == 1
 
-        page.evaluate("""() => {
-            for (const id of ['research-reference', 'research-other']) {
-                document.getElementById(id).add(new Option('selected old result', 'storage-completed', false, true));
-            }
-        }""")
         page.locator('[name="storage-mode"][value="delete_jobs"]').check()
         page.locator('.storage-job input[value="storage-completed"]').check()
         page.locator("#storage-preview-button").click()

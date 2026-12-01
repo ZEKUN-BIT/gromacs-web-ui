@@ -2,16 +2,17 @@
 
 from __future__ import annotations
 
-import io
+import heapq
 import json
 import os
 import stat
+import tempfile
 import threading
 import time
 import zipfile
 from pathlib import Path
 
-from .files import relative_file_page, relative_files
+from .files import page_from_file_index, relative_file_page, relative_files
 
 FILE_LIST_CACHE: dict[tuple[int, str], tuple[str, list[dict], bool, float]] = {}
 FILE_LIST_CACHE_LOCK = threading.Lock()
@@ -19,6 +20,10 @@ FILE_PAGE_CACHE: dict[tuple, tuple[str, dict, float]] = {}
 ACTIVE_FILE_CACHE_SECONDS = 5.0
 MAX_FILE_CACHE_ENTRIES = 256
 MAX_FILE_LIST_ITEMS = 1000
+MAX_INDEX_FILES = 16_384
+MAX_INDEX_JOBS = 4
+# A None entry means this directory exceeds the index budget. Use exact disk-backed paging.
+FILE_INDICES: dict[tuple, tuple[str, list[dict] | None]] = {}
 MAX_XVG_ARCHIVE_FILES = 100
 MAX_XVG_ARCHIVE_BYTES = 100 * 1024 * 1024
 ACTIVE_STATUSES = frozenset({"preparing", "queued", "running", "interrupted"})
@@ -30,6 +35,7 @@ def forget_file_lists(store, job_ids) -> None:
         entries = {(id(store), job_id) for job_id in job_ids}
         for key in entries:
             FILE_LIST_CACHE.pop(key, None)
+            FILE_INDICES.pop(key, None)
         for page_key in list(FILE_PAGE_CACHE):
             if page_key[:2] in entries:
                 del FILE_PAGE_CACHE[page_key]
@@ -57,6 +63,19 @@ def list_job_files(store, job_id: str, meta: dict, *, limit: int | None, offset:
     workdir = Path(meta["workdir"])
     if structures_only and limit is None:
         limit = 200
+    if limit is not None and not active:
+        entry_key = (id(store), job_id)
+        with FILE_LIST_CACHE_LOCK:
+            indexed = FILE_INDICES.get(entry_key)
+        if indexed is None or indexed[0] != cache_key:
+            scan = relative_file_page(workdir, search="", offset=0, limit=MAX_INDEX_FILES)
+            indexed = (cache_key, None if scan["has_more"] else scan["files"])
+            with FILE_LIST_CACHE_LOCK:
+                if entry_key not in FILE_INDICES and len(FILE_INDICES) >= MAX_INDEX_JOBS:
+                    FILE_INDICES.pop(next(iter(FILE_INDICES)))
+                FILE_INDICES[entry_key] = indexed
+        if indexed[1] is not None:
+            return page_from_file_index(indexed[1], search=search, offset=offset, limit=limit, structures_only=structures_only)
     if limit is not None:
         page_key = (id(store), job_id, search, offset, limit, structures_only)
         with FILE_LIST_CACHE_LOCK:
@@ -81,15 +100,52 @@ def list_job_files(store, job_id: str, meta: dict, *, limit: int | None, offset:
     return {"files": files, "truncated": truncated}
 
 
+def quality_file_list(workdir: Path, limit: int = 12) -> dict:
+    """Find root-level quality outputs before applying the preview limit."""
+    count = 0
+
+    def reports(entries):
+        nonlocal count
+        for entry in entries:
+            name = entry.name
+            if name not in {"structure-preflight.txt", "sampling-summary.json", "structural-convergence.json"} and not (
+                name.startswith("quality-") and name.endswith((".txt", ".json"))
+            ):
+                continue
+            try:
+                info = entry.stat(follow_symlinks=False)
+            except FileNotFoundError:
+                continue
+            if stat.S_ISREG(info.st_mode):
+                count += 1
+                yield {"path": name, "size": info.st_size}
+
+    with os.scandir(workdir) as entries:
+        files = heapq.nsmallest(limit, reports(entries), key=lambda item: item["path"])
+    return {"files": files, "report_count": count, "truncated": count > limit}
+
+
 class XvgArchiveLimitError(ValueError):
     """XVG data exists, but no individual file fits the archive."""
 
 
-def xvg_archive(workdir: Path) -> bytes | None:
+def xvg_archive(workdir: Path):
     """Archive bounded snapshots; skip oversized files without losing later small ones."""
     if not workdir.is_dir():
         return None
-    archive = io.BytesIO()
+    archive = tempfile.SpooledTemporaryFile(max_size=8 * 1024**2, mode="w+b")  # noqa: SIM115 - response owns the handle
+    try:
+        if _write_xvg_archive(workdir, archive):
+            archive.seek(0)
+            return archive
+    except BaseException:
+        archive.close()
+        raise
+    archive.close()
+    return None
+
+
+def _write_xvg_archive(workdir, archive) -> bool:
     count = total_bytes = skipped = 0
     examples = []
     with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as bundle:
@@ -122,9 +178,9 @@ def xvg_archive(workdir: Path) -> bytes | None:
         if not count:
             if skipped:
                 raise XvgArchiveLimitError()
-            return None
+            return False
         if skipped:
             bundle.writestr(
                 "manifest.json", json.dumps({"included": count, "skipped": skipped, "skipped_examples": examples}, ensure_ascii=False)
             )
-    return archive.getvalue()
+    return True

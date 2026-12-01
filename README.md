@@ -78,7 +78,18 @@ chmod +x setup.sh run.sh
 python scripts/sync_frontend_assets.py --check
 ```
 
-修改网页 JS、CSS 或模板后，运行 `python scripts/sync_frontend_assets.py` 更新整个模块图的缓存版本，再执行检查。
+工作台由 React 渲染，包括任务配置、任务详情、研究分析、AI 对话及管理弹窗。三个工作区共用 Astryx Neutral 明暗主题、标题和主操作按钮。任务配置使用分步参数卡，任务详情用元数据列表展示运行指标，AI 对话提供任务入口和操作状态标签。FastAPI 直接提供随项目发布的前端文件，日常使用只需运行 `./start.sh`。
+
+修改 `frontend/` 下的组件或控制器时，使用 Node.js 22.22.2（与 CI 一致）构建本地静态资源：
+
+```bash
+npm ci --ignore-scripts
+npm run lint
+npm run build
+python scripts/sync_frontend_assets.py
+```
+
+将前端源码、构建产物和同步后的模板一起提交。只修改 `app/static/` 下的手写样式时，直接运行 `python scripts/sync_frontend_assets.py` 更新缓存版本。[前端架构与质量检查](docs/FRONTEND-QUALITY.md#react-与-astryx-的边界)
 
 Windows 安装包的构建方法见 [安装指南](docs/WINDOWS.md#开发者构建)。
 

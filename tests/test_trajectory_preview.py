@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 import pytest
@@ -62,6 +63,23 @@ def test_random_seek_saves_all_frames_and_native_units(job, ext):
     assert sorted(p.name for p in root.iterdir()) == sorted([file, "md.gro"])
     os.utime(root / file, ns=(12345, 12345))
     assert client.get(preview, params={**params, "start": 0, "revision": meta["revision"]}).status_code == 409
+
+
+def test_changing_display_reuses_index_until_trajectory_changes(job):
+    client, url, folder = job
+    trajectory = folder / "md.xtc"
+    write_traj(trajectory)
+    params = {"trajectory": "replica-1/md.xtc", "topology": "replica-1/md.gro"}
+    with patch.object(trajectory_preview, "_xtc_offsets", wraps=trajectory_preview._xtc_offsets) as build:
+        for selection in ("all", "backbone", "molecular"):
+            response = client.get(url + "/preview", params={**params, "selection": selection})
+            assert response.status_code == 200
+        assert build.call_count == 1
+        previous = response.json()["revision"]
+        write_traj(trajectory, frames=14)
+        assert client.get(url + "/preview", params={**params, "start": 0, "revision": previous}).status_code == 409
+        assert client.get(url + "/preview", params=params).json()["frames"] == 14
+        assert build.call_count == 2
 
 
 def test_missing_coordinates_and_mismatch(job):

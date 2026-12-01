@@ -120,6 +120,48 @@ def check_job_comparison(page, screenshot):
     page.unroute(url, respond)
 
 
+def check_parameter_finder(page):
+    launcher = page.get_by_role("button", name="查找参数", exact=True)
+    dialog = page.get_by_role("dialog", name="查找参数")
+    query = dialog.get_by_role("searchbox")
+    form = page.locator("#job-form")
+    page.locator("#job-name").fill("保留的输入")
+    launcher.click()
+    expect(query).to_be_focused()
+    query.fill("温控时间")
+    expect(dialog.locator("li")).to_have_count(1)
+    query.dispatch_event("keydown", {"key": "Enter", "isComposing": True})
+    expect(query).to_be_focused()
+    query.press("Enter")
+    expect(form.locator('[name="mdp_tau_t_ps"]')).to_be_focused()
+    expect(form.locator('[name="mdp_override_enabled"]')).not_to_be_checked()
+    launcher.click()
+    query.fill("ref-t")
+    query.press("Enter")
+    expect(form.locator('[name="mdp_temperature_k"]')).to_be_focused()
+    expect(form.locator('[name="mdp_override_enabled"]')).not_to_be_checked()
+    page.locator("#guided-mode").click()
+    page.locator('[data-compose-anchor="inputs"]').click()
+    page.locator("#workflow-intent").select_option("tpr")
+    launcher.click()
+    query.fill("tau_t")
+    expect(dialog.get_by_role("status")).to_contain_text("没有匹配")
+    query.fill("ntomp")
+    query.press("Tab")
+    focused = dialog.get_by_role("button", name="每进程线程 ntomp 检查运行")
+    expect(focused).to_be_focused()
+    focused.press("Enter")
+    expect(form.locator('[name="ntomp"]')).to_be_focused()
+    expect(form.locator('[name="workflow"]:checked')).to_have_value("run_tpr")
+    expect(page.locator("#job-name")).to_have_value("保留的输入")
+    launcher.click()
+    query.press("Escape")
+    expect(launcher).to_be_focused()
+    page.locator('[data-compose-anchor="inputs"]').click()
+    page.locator("#workflow-intent").select_option("simulation")
+    page.locator("#job-name").fill("")
+
+
 def check_clone_guard(page):
     button = page.locator("#clone-job")
     pending = []
@@ -156,7 +198,7 @@ def check_viewport(browser, width: int, height: int, scheme: str, artifact_dir: 
     errors: list[str] = []
     pending: dict = {}
     preview_payloads: list[dict] = []
-    control = {"hold_product": False, "hold_patch": False, "hold_help": False, "hold_diagnostics": False, "hold_summary": False, "fail_files": False}
+    control = {"hold_product": False, "hold_patch": False, "hold_help": False, "hold_diagnostics": False, "hold_summary": False, "hold_files": False, "fail_files": False}
 
     def catalog():
         projects = sorted({job["project"] for job in jobs if job["project"]})
@@ -241,6 +283,10 @@ def check_viewport(browser, width: int, height: int, scheme: str, artifact_dir: 
                     route.fulfill(status=503, content_type="application/json", body=json.dumps({"detail": "文件服务暂时不可用"}))
                     return
                 payload = {"files": [], "truncated": False}
+                if control["hold_files"]:
+                    control["hold_files"] = False
+                    pending["files"] = (route, payload)
+                    return
             elif parts[4] == "summary":
                 payload = {"quality": [{"file": "quality_report.json", "status": "passed", "notes": ["核对采样充分性"]}], "input_count": 2 if job["id"] == "product-1" else 99, "manifest": True}
                 if control["hold_summary"]:
@@ -249,6 +295,8 @@ def check_viewport(browser, width: int, height: int, scheme: str, artifact_dir: 
                     return
             elif parts[4] == "plots":
                 payload = {"plots": [], "metrics": [], "replicas": []}
+            elif parts[4:] == ["trajectory", "files"]:
+                payload = {"trajectories": [], "topologies": [], "truncated": False}
             elif parts[4] == "research":
                 route.fulfill(status=404, content_type="application/json", body=json.dumps({"detail": "暂无研究报告"}))
                 return
@@ -333,10 +381,16 @@ def check_viewport(browser, width: int, height: int, scheme: str, artifact_dir: 
             expect(page.locator("#active-job-title")).to_have_text("首次教学示例")
             page.wait_for_function("new URL(window.testStreams.at(-1).url, location.href).searchParams.get('job_id') === 'first-example'", timeout=5000)
             assert page.evaluate("window.testStreams[0].readyState === 2"), "The old unscoped event stream must be closed"
+            status_colors = set()
             for status in ("running", "completed"):
                 jobs[0].update(status=status, updated_at=f"2026-10-19T00:00:0{1 if status == 'running' else 2}Z")
                 page.evaluate("job => window.testStreams.at(-1).dispatchEvent(new MessageEvent('job', {data: JSON.stringify(job)}))", jobs[0])
-                expect(page.locator("#job-status")).to_have_attribute("data-state", status)
+                label = page.locator("#job-status")
+                expect(label).to_have_attribute("data-state", status)
+                color = label.evaluate("el => getComputedStyle(el).color")
+                expect(page.locator(f".job-item.active .badge.{status}")).to_have_css("color", color)
+                status_colors.add(color)
+            assert len(status_colors) == 2, "Running and completed must stay distinct in the selected row"
             expect(page.locator("#result-summary-content")).to_contain_text("教学示例结果")
             expect(page.locator("#download-result-bundle")).to_have_attribute("href", "/api/jobs/first-example/result-bundle")
             assert not errors, errors
@@ -361,19 +415,32 @@ def check_viewport(browser, width: int, height: int, scheme: str, artifact_dir: 
         expect(page.locator('[name="verbose"]')).not_to_be_checked()
         expect(page.locator('[name="ignh"]')).not_to_be_checked()
         expect(page.locator("#guided-mode")).to_have_attribute("aria-pressed", "true")
+        check_parameter_finder(page)
+        # Observe the requested scroll behavior (not timing, which depends on the engine).
+        page.evaluate("""() => {
+            const scroll = Element.prototype.scrollIntoView;
+            Element.prototype.scrollIntoView = function(options) {
+                if (options?.behavior) this.dataset.testScroll = options.behavior;
+                return scroll.call(this, options);
+            };
+        }""")
+        page.emulate_media(reduced_motion="reduce")
         # Steps preserve the same form and expose one final submission action.
         expect(page.locator("#submit-job")).to_be_hidden()
         page.locator('[data-compose-anchor="resources"]').click()
         page.locator("#submit-job").click()
         page.locator(".submission-error-link").filter(has_text="请先填写任务名").click()
         expect(page.locator("#job-name")).to_be_focused()
+        expect(page.locator("#job-name")).to_have_attribute("data-test-scroll", "instant")
+        page.emulate_media(reduced_motion="no-preference")
         expect(page.locator('[data-compose-anchor="inputs"]')).to_have_attribute("aria-current", "step")
         page.locator("#job-name").fill("步骤切换保留的任务")
         page.locator("#compose-next").click()
+        expect(page.locator(".composer-toolbar")).to_have_attribute("data-test-scroll", "smooth")
         expect(page.locator(".form-column")).to_be_hidden()
         expect(page.locator(".mdp-section")).to_be_visible()
         page.locator("#compose-next").click()
-        expect(page.locator("#compose-review")).to_contain_text("步骤切换保留的任务")
+        expect(page.get_by_role("group", name="提交前核对")).to_contain_text("步骤切换保留的任务")
         expect(page.locator("#submit-job")).to_be_visible()
         expect(page.locator("#compose-next")).to_be_hidden()
         page.locator('[data-compose-anchor="inputs"]').click()
@@ -405,7 +472,7 @@ def check_viewport(browser, width: int, height: int, scheme: str, artifact_dir: 
         page.locator(".job-name-field .field-help").click()
         expect(page.locator("#field-help-dialog")).to_be_visible()
         assert page.locator("#field-help-dialog").evaluate("dialog => dialog.matches(':modal')")
-        expect(page.locator('[data-close-dialog="field-help-dialog"]')).to_be_focused()
+        expect(page.locator("#field-help-dialog").get_by_role("button", name="关闭", exact=True)).to_be_focused()
         page.keyboard.press("Escape")
         expect(page.locator(".job-name-field .field-help")).to_be_focused()
         page.locator('.workflow-switch label:has([value="protein_ligand_md"])').click()
@@ -457,7 +524,7 @@ def check_viewport(browser, width: int, height: int, scheme: str, artifact_dir: 
         assert len(templates) == 2
 
         # An older catalogue request must not undo the result of a later import.
-        page.locator('[data-close-dialog="library-dialog"]').click()
+        page.get_by_role("button", name="关闭协议模板").click()
         control["hold_product"] = True
         page.locator("#open-library").click()
         exported["name"] = '<img src=x onerror="window.productXss=true">'
@@ -493,7 +560,7 @@ def check_viewport(browser, width: int, height: int, scheme: str, artifact_dir: 
         page.locator("#delete-template").click()
         page.locator("#submit-warning-confirm").click()
         expect(page.locator("#template-select option")).to_have_count(2)
-        page.locator('[data-close-dialog="library-dialog"]').click()
+        page.get_by_role("button", name="关闭协议模板").click()
 
         # Saving while typing must not replace the user's newer edits.
         page.locator('[data-workspace-view="detail"]').click()
@@ -548,7 +615,12 @@ def check_viewport(browser, width: int, height: int, scheme: str, artifact_dir: 
         expect(page.locator("#output-files")).to_contain_text("文件列表加载失败")
         expect(page.locator("#file-count")).to_have_text("读取失败")
         screenshot("files-error")
-        page.locator("#output-files").get_by_role("button", name="重试加载文件").click()
+        control["hold_files"] = True
+        retry = page.locator("#output-files").get_by_role("button", name="重试加载文件")
+        with page.expect_request(lambda request: "/files?" in request.url):
+            retry.click()
+        expect(retry).to_be_disabled()
+        fulfill(*pending.pop("files"))
         expect(page.locator("#output-files")).to_contain_text("暂无输出文件")
         expect(page.locator("#file-count")).to_have_text("0 个")
         expect(page.locator("#file-pagination")).to_be_hidden()
@@ -600,7 +672,8 @@ def check_viewport(browser, width: int, height: int, scheme: str, artifact_dir: 
         expect(page.locator(".job-item")).to_have_count(2)
         jobs[1].update(status="running", progress_percent=None, progress_observation={"state": "waiting", "message": "等待原生日志更新"})
         page.locator('[data-job-id="product-2"] .job-select').click()
-        expect(page.locator("#job-percent")).to_have_text("暂无法估算")
+        expect(page.locator("#job-metrics .astryx-metadata-list dt")).to_have_count(4)
+        expect(page.locator("#job-metrics dd #job-percent")).to_have_text("暂无法估算")
         expect(page.locator("#job-progress")).to_have_attribute("data-unknown", "true")
         expect(page.locator("#job-performance")).to_have_text("-")
         page.locator('[data-job-id="product-1"] .job-select').click()
@@ -611,6 +684,7 @@ def check_viewport(browser, width: int, height: int, scheme: str, artifact_dir: 
         expect(page.locator("#progress-observation")).to_have_attribute("data-state", "stale")
         expect(page.locator("#progress-observation")).to_contain_text("最后更新")
         expect(page.locator("#job-performance")).to_have_text("20.00 ns/day")
+        expect(page.locator("#job-eta")).to_have_text("1.0 小时")
         screenshot("progress")
         assert not errors, errors
         assert not pending, f"Unresolved responses: {list(pending)}"
@@ -627,6 +701,38 @@ def check_viewport(browser, width: int, height: int, scheme: str, artifact_dir: 
         context.close()
 
 
+def inspect_metrics_handoff(page, *, fail_css: bool):
+    # Hold the stylesheet: the fallback must stay live until JS *and* CSS are ready.
+    assert not page.evaluate("performance.getEntriesByType('resource').some(r => new URL(r.name).pathname.includes('/Astryx-'))")
+    held = []
+    page.route("**/static/ui/assets/*.css", lambda route: held.append(route))
+    with page.expect_request("**/static/ui/assets/*.css"):
+        page.locator('[data-workspace-view="detail"]').click()
+    page.locator('[data-detail-tab="files"]').click()
+    page.locator('[data-detail-tab="overview"]').click()
+    emit = "job => testStreams.at(-1).dispatchEvent(new MessageEvent('job', {data: JSON.stringify(job)}))"
+    job = {"id": "product-1", "name": "实时任务", "workflow": "run_tpr", "status": "running", "params": {}, "progress_percent": 0}
+    page.evaluate(emit, job)
+    expect(page.locator("#job-metrics .metrics-row #job-percent")).to_have_text("0.0%")
+    assert len(held) == 1
+    if fail_css:
+        with page.expect_console_message(predicate=lambda msg: "继续使用基础视图" in msg.text):
+            held[0].abort()
+        value = page.locator("#job-metrics .metrics-row #job-percent")
+    else:
+        held[0].fallback()
+        value = page.locator("#job-metrics dd #job-percent")
+        expect(value).to_have_text("0.0%")
+    page.evaluate(emit, {**job, "progress_percent": 75})
+    expect(value).to_have_text("75.0%")
+    expect(page.locator("#job-percent")).to_have_count(1)
+    assert not page.locator("html").get_attribute("data-astryx-theme")
+    page.route("**/api/jobs?*", lambda route: route.fulfill(json={"jobs": [], "total": 0, "has_more": False}))
+    page.evaluate("testStreams.at(-1).dispatchEvent(new MessageEvent('deleted', {data: '{}'}))")
+    expect(value).to_have_text("0%")
+    print("PASS metrics handoff, live updates and reset; CSS failure:", fail_css)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--artifact-dir", type=Path, help="Optional screenshots for visual QA")
@@ -634,6 +740,8 @@ def main() -> None:
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=True)
         try:
+            for fail_css in (False, True):
+                check_viewport(browser, 1440, 1000, "light", None, inspect=lambda page: inspect_metrics_handoff(page, fail_css=fail_css))
             for width, height, scheme in ((1440, 1000, "light"), (1280, 800, "dark")):
                 check_viewport(browser, width, height, scheme, args.artifact_dir)
             check_viewport(browser, 1440, 1000, "light", args.artifact_dir, legacy=True)

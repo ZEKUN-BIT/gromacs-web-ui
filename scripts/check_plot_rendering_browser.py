@@ -13,11 +13,11 @@ import re
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from browser_component_fixture import component_bundle
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
-MODULE = ROOT / "app/static/js/plots.js"
-CORE = ROOT / "app/static/js/core.js"
+MODULE = ROOT / "frontend/controllers/plots.js"
 ORIGIN = "http://gromacs.test"
 PAGE = """<!doctype html><html lang="en"><meta charset="utf-8">
 <title>Synthetic plot rendering check</title><style>
@@ -87,10 +87,14 @@ def run(browser, module: Path, *, strict: bool, no_intersection: bool) -> dict:
             route.abort()
         elif url.path == "/":
             route.fulfill(content_type="text/html", body=PAGE)
+        elif url.path == "/components.js":
+            route.fulfill(content_type="text/javascript", body=component_bundle())
         elif url.path == "/plots.js":
-            route.fulfill(content_type="text/javascript", body=module_source)
+            route.fulfill(content_type="text/javascript", body=module_source if not strict else 'export * from "/components.js"')
         elif url.path == "/core.js":
-            route.fulfill(content_type="text/javascript", body=CORE.read_text())
+            route.fulfill(content_type="text/javascript", body='export * from "/components.js"')
+        elif url.path.startswith("/static/ui/"):
+            route.fulfill(content_type="text/javascript", path=ROOT / "app" / url.path.lstrip("/"))
         else:
             unexpected_requests.append(route.request.url)
             route.abort()
@@ -100,8 +104,10 @@ def run(browser, module: Path, *, strict: bool, no_intersection: bool) -> dict:
     try:
         page.goto(ORIGIN, wait_until="networkidle")
         page.evaluate(INSTRUMENT)
-        page.evaluate("""async () => {
+        page.evaluate("""async strict => {
             const core = await import('/core.js');
+            if (strict) core.mountPlots();
+            window.clearPlotFixture = strict ? core.clearPlots : () => document.querySelector('#analysis-plots').replaceChildren();
             Object.assign(core.els, {
                 analysisPlots: document.querySelector('#analysis-plots'),
                 plotCount: document.querySelector('#plot-count'),
@@ -115,7 +121,7 @@ def run(browser, module: Path, *, strict: bool, no_intersection: bool) -> dict:
                 x_label: 'Time', y_label: 'Signal',
                 points: Array.from({ length: 1200 }, (_, point) => [point, Math.sin(point / 20 + index)]),
             }));
-        }""")
+        }""", strict)
 
         def phase(name, action, *, empty=False, all_visible=False):
             page.evaluate("window.drawMetrics = []")
@@ -224,7 +230,7 @@ def run(browser, module: Path, *, strict: bool, no_intersection: bool) -> dict:
             document.querySelector('#plot-panel').style.width = '680px';
             window.dispatchEvent(new Event('resize'));
             window.plotsModule.resetPlotFilters();
-            document.querySelector('#analysis-plots').replaceChildren();
+            window.clearPlotFixture();
         }"""),
             empty=True,
         )

@@ -10,6 +10,7 @@ import struct
 import threading
 from array import array
 from collections import OrderedDict
+from concurrent.futures import Future
 from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
@@ -28,9 +29,44 @@ MAX_SOURCE_ATOMS = 500_000
 MAX_FRAMES = 1_000_000
 MAX_CHOICES = 200
 WATER = {"HOH", "H2O", "WAT", "SOL", "TIP3", "TIP3P", "TIP4", "TIP4P", "TIP5", "TIP5P", "SPC", "SPCE", "OPC", "OPC3"}
-_cache = OrderedDict()
-_lock = threading.Lock()
 _slots = threading.BoundedSemaphore(2)
+
+
+class _PreviewCache:
+    """Build each missing key once while unrelated previews continue reading."""
+
+    def __init__(self):
+        self.entries = OrderedDict()
+        self.lock = threading.Lock()
+
+    def get(self, key, build):
+        with self.lock:
+            future = self.entries.get(key)
+            if future is None:
+                future = Future()
+                self.entries[key] = future
+                owner = True
+            else:
+                self.entries.move_to_end(key)
+                owner = False
+        if owner:
+            try:
+                result = build()
+            except BaseException as exc:
+                with self.lock:
+                    future.set_exception(exc)
+                    del self.entries[key]
+                raise
+            with self.lock:
+                future.set_result(result)
+                if len(self.entries) > 4:
+                    oldest = next(k for k, entry in self.entries.items() if entry.done())
+                    del self.entries[oldest]
+        return future.result()
+
+
+_frame_indices = _PreviewCache()
+_selections = _PreviewCache()
 
 
 def choices(root: Path) -> dict:
@@ -201,29 +237,31 @@ def _preview(traj, ref, fmt, ref_fmt, selection, start, revision):
         raise HTTPException(409, "轨迹或拓扑已更新，请重新加载动画。")
     try:
         with (XTCFile if fmt == ".xtc" else TRRFile)(f"/proc/self/fd/{traj}") as reader:
-            with _lock:
-                if key not in _cache:
-                    if not 0 < reader.n_atoms <= MAX_SOURCE_ATOMS:
-                        raise HTTPException(413, "轨迹原子数超出预览范围。请先提取较小体系。")
-                    offsets = _xtc_offsets(traj, signatures[0][2], reader.n_atoms) if fmt == ".xtc" else reader.offsets
-                    if not len(offsets) or len(offsets) > MAX_FRAMES:
-                        raise HTTPException(422, "轨迹为空或超过 100 万帧，请先截取所需时间段。")
-                    reference = box = None
-                    if selection == "molecular":
-                        reader.set_offsets(offsets)
-                        reader.seek(0)
-                        first = reader.read()
-                        if getattr(first, "hasx", True) and np.isfinite(first.x).all():
-                            reference = first.x.astype(float) * 10
-                            box = cell(first.box)
-                    indices, elements, display_note, molecular, images = _selection(
-                        f"/proc/self/fd/{ref}", ref_fmt, reader.n_atoms, selection, reference, box
-                    )
-                    if len(_cache) >= 4:
-                        _cache.popitem(last=False)
-                    _cache[key] = offsets, indices, elements, display_note, molecular, images
-                offsets, indices, elements, display_note, molecular, images = _cache[key]
-                _cache.move_to_end(key)
+            if not 0 < reader.n_atoms <= MAX_SOURCE_ATOMS:
+                raise HTTPException(413, "轨迹原子数超出预览范围。请先提取较小体系。")
+
+            def build_index():
+                offsets = _xtc_offsets(traj, signatures[0][2], reader.n_atoms) if fmt == ".xtc" else reader.offsets
+                if not 0 < len(offsets) <= MAX_FRAMES:
+                    raise HTTPException(422, "轨迹为空或超过 100 万帧，请先截取所需时间段。")
+                return offsets
+
+            offsets = _frame_indices.get((signatures[0], fmt), build_index)
+
+            def build_selection():
+                reference = box = None
+                if selection == "molecular":
+                    reader.set_offsets(offsets)
+                    reader.seek(0)
+                    first = reader.read()
+                    if getattr(first, "hasx", True) and np.isfinite(first.x).all():
+                        reference = first.x.astype(float) * 10
+                        box = cell(first.box)
+                return _selection(f"/proc/self/fd/{ref}", ref_fmt, reader.n_atoms, selection, reference, box)
+
+            # Molecular imaging uses the first trajectory frame. Other selections only use topology.
+            selection_key = (signatures[1], ref_fmt, reader.n_atoms, selection, signatures[0] if selection == "molecular" else None)
+            indices, elements, display_note, molecular, images = _selections.get(selection_key, build_selection)
             if start is None:
                 result = {
                     "frames": len(offsets),

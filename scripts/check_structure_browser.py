@@ -7,6 +7,7 @@ import base64
 import io
 import json
 import math
+import re
 from pathlib import Path
 
 from check_product_browser import check_viewport
@@ -94,7 +95,7 @@ def inspect(page, artifact_dir: Path | None, scheme: str) -> None:
     expect(detail.locator("[data-structure-export]")).to_be_disabled()
     with page.expect_worker() as started:
         page.locator("#files").set_input_files({"name": "peptide.PDB", "mimeType": "text/plain", "buffer": pdb})
-    assert "/structure-worker.js?" in started.value.url
+    assert re.search(r"/static/ui/assets/structure-worker-[\w-]+\.js$", started.value.url)
     expect(compose).to_have_attribute("data-state", "ready", timeout=20000)
     if scheme == "dark":
         compose.locator("[data-structure-style]").select_option("line")
@@ -164,7 +165,7 @@ def inspect(page, artifact_dir: Path | None, scheme: str) -> None:
         large = water * ((19 * 1024 * 1024) // len(water)) + pdb
         with page.expect_worker() as started:
             page.locator("#files").set_input_files({"name": "hydrated.pdb", "mimeType": "text/plain", "buffer": large})
-        assert "/structure-worker.js?" in started.value.url
+        assert re.search(r"/static/ui/assets/structure-worker-[\w-]+\.js$", started.value.url)
         expect(compose).to_have_attribute("data-state", "ready", timeout=25000)
         expect(compose.locator("[data-structure-summary]")).to_contain_text("水分子已隐藏")
 

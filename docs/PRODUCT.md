@@ -68,7 +68,7 @@ Real source files:
 - `app/gromacs.py`
 - `app/templates/index.html`
 - `app/static/design-tokens.css` and `app/static/styles.css`
-- `app/static/js/main.js` and its sibling modules
+- `frontend/entry.jsx`, `frontend/components/` and `frontend/controllers/`
 - `app/static/gromacs-console.svg`
 - `app/static/fonts/` and `app/static/icons/lucide/`
 - `mdp/protein/` and `mdp/complex/`
@@ -89,8 +89,8 @@ Use the included visual assets and supported capabilities when describing the pr
 
 ## Accessibility & Inclusion
 
-The design target is WCAG AA for contrast, visible focus, and keyboard access; this is not a compliance certification. The interface uses a desktop layout, a collapsible task sidebar, and a native confirmation dialog with keyboard focus containment and focus restoration. Windows installer graphics support high-DPI scaling. Browser regression checks cover desktop viewports.
+The design target is WCAG AA for contrast, visible focus, and keyboard access; this is not a compliance certification. The interface adapts to the available window width. The task sidebar collapses on narrow screens. Native confirmation dialogs contain keyboard focus and restore it on close. Windows installer graphics support high-DPI scaling. Browser regression checks cover desktop and narrow viewports.
 
-Typography uses 14px for UI labels and controls, 13px for explanations, 12px for metadata, and 16px for chat messages. UI body line height is 1.65. Desktop brand, column, and panel headings use 16px; larger result and dialog headings use 18px. Page titles use 24px. Weights are limited to 400, 500, and 600. The full font stack and hierarchy are documented in [DESIGN.md](DESIGN.md).
+The UI uses locally served Inter, native CJK fonts and JetBrains Mono for commands and logs. The [workbench design specification](../.stitch/DESIGN.md) describes the navigation, responsive layouts, color roles and Astryx components.
 
 The shared light/dark palette, font loading, type scale, spacing, and radii live in `app/static/design-tokens.css`. Common controls and navigation are defined in `styles.css`; product and AI styles keep their scoped variants. Secondary text is measured against actual surfaces in both themes, including interaction states. The stylesheet ownership and load order are documented in [DESIGN.md](DESIGN.md).

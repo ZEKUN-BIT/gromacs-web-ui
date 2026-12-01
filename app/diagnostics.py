@@ -7,6 +7,8 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
+import time
 from pathlib import Path
 
 from .gromacs import discover_local_force_fields, installed_water_model_selection
@@ -174,3 +176,28 @@ def environment_diagnostics(base_dir: Path, settings: dict) -> dict:
         "host": host,
         "performance_recommendation": recommendation,
     }
+
+
+class HealthDiagnostics:
+    """Share slow capability probes between health requests on this web process."""
+
+    TTL_SECONDS = 30
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._key = None
+        self._expires = 0.0
+        self._result = {}
+
+    def invalidate(self) -> None:
+        with self._lock:
+            self._expires = 0.0
+
+    def get(self, base_dir: Path, settings: dict) -> dict:
+        key = (base_dir, settings)
+        with self._lock:
+            if self._key != key or time.monotonic() >= self._expires:
+                self._result = environment_diagnostics(base_dir, settings)
+                self._key = (base_dir, settings.copy())
+                self._expires = time.monotonic() + self.TTL_SECONDS
+            return self._result

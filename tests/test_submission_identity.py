@@ -137,6 +137,23 @@ class SubmissionIdentityTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(client.post(path + "/resolve").json(), {"state": "cancelled"})
         self.assertEqual(client.get("/api/submissions/not-valid").status_code, 422)
 
+    def test_streamed_multipart_hashes_without_rereading_and_cleans_on_limit(self):
+        import hashlib
+
+        client = TestClient(main.app, base_url="http://127.0.0.1:8000")
+        content = b"trajectory" * 150000
+        data = {"params": json.dumps(self.params)}
+        with patch("app.files.StagedUpload.read", side_effect=AssertionError("staged data was read twice")):
+            result = client.post("/api/jobs", data=data, files={"files": ("input.tpr", content)})
+        assert result.status_code == 200, result.text
+        inputs = result.json()["input_hashes"]
+        assert next(item["sha256"] for item in inputs if item["path"] == "input.tpr") == hashlib.sha256(content).hexdigest()
+        with patch("app.files.MAX_UPLOAD_FILE_BYTES", 100):
+            result = client.post("/api/jobs", data=data, files={"files": ("input.tpr", content)})
+        assert result.status_code == 413
+        assert not list((main.RUNTIME_ROOT / "incoming").iterdir())
+        assert len(self.store.list()) == 1
+
     def test_legacy_multipart_without_submission_identity_remains_supported(self):
         client = TestClient(main.app, base_url="http://127.0.0.1:8000")
         response = client.post(

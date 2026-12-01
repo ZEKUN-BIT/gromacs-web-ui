@@ -36,6 +36,9 @@ LEGAL_SOURCES = (
     "LICENSE",
     "THIRD_PARTY_NOTICES.md",
     "app/static/licenses/project-MIT.txt",
+    "app/static/licenses/astryx-MIT.txt",
+    "app/static/licenses/stylex-MIT.txt",
+    "app/static/ui/LICENSES.md",
     "app/static/icons/lucide/LICENSE",
     "app/static/icons/ant-design/LICENSE",
     "app/static/fonts/Inter-OFL.txt",
@@ -154,7 +157,8 @@ def source_files(root: Path) -> list[Path]:
     files += [root / name for name in (*FONT_SOURCES, *LEGAL_SOURCES) if (root / name).is_file()]
     files += [root / "docs" / f"{name}.md" for name in HELP_NAMES if (root / "docs" / f"{name}.md").is_file()]
     files += [path for path in (root / "app/static/examples").rglob("*") if path.is_file() and path.suffix in EXAMPLE_SUFFIXES]
-    return sorted(set(files), key=lambda path: path.relative_to(root).as_posix())
+    # Keep similar file types together in the gzip window, with stable member order.
+    return sorted(set(files), key=lambda path: (path.suffix, path.relative_to(root).parts))
 
 
 def write_payload(root: Path, target: Path) -> None:
@@ -173,7 +177,7 @@ def write_payload(root: Path, target: Path) -> None:
             if resource not in included:
                 raise ValueError(f"Packaged static resource is missing: {reference} (referenced by {path.relative_to(root)})")
     # Fixed metadata makes identical source trees produce identical archives.
-    with target.open("wb") as stream, gzip.GzipFile(fileobj=stream, mode="wb", filename="", mtime=0) as compressed:
+    with target.open("wb") as stream, gzip.GzipFile(fileobj=stream, mode="wb", filename="", compresslevel=9, mtime=0) as compressed:
         with tarfile.open(fileobj=compressed, mode="w") as archive:
             for path in files:
                 data = path.read_bytes()

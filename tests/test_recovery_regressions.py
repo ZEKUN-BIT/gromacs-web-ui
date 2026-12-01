@@ -3,6 +3,7 @@ import io
 import json
 import zipfile
 from pathlib import Path
+from urllib.parse import unquote
 
 import pytest
 from fastapi.testclient import TestClient
@@ -63,7 +64,7 @@ def test_xvg_archive_skips_oversize_files_and_explains_limits(tmp_path, monkeypa
     monkeypatch.setattr(main, "STORE", store)
     monkeypatch.setattr(listing, "MAX_XVG_ARCHIVE_BYTES", 8)
     monkeypatch.setattr(listing, "MAX_XVG_ARCHIVE_FILES", 1)
-    job_id = store.create("xvg", {}, [], [])["id"]
+    job_id = store.create("示例模拟", {}, [], [])["id"]
     folder = store.job_dir(job_id)
     url = f"/api/jobs/{job_id}/plots/download"
     client = TestClient(main.app)
@@ -75,7 +76,12 @@ def test_xvg_archive_skips_oversize_files_and_explains_limits(tmp_path, monkeypa
     assert result.status_code == 413 and "单独下载" in result.json()["detail"]
     (folder / "b.XVG").write_bytes(b"benefit")
     (folder / "c.xvg").touch()
-    with zipfile.ZipFile(io.BytesIO(client.get(url).content)) as archive:
+    response = client.get(url)
+    assert response.status_code == 200
+    disposition = response.headers["content-disposition"]
+    assert disposition.startswith("attachment; filename*=UTF-8''")
+    assert unquote(disposition.split("''", 1)[1]) == f"{job_id}-xvg.zip"
+    with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
         assert archive.namelist() == ["b.XVG", "manifest.json"]
         assert archive.read("b.XVG") == b"benefit"
         assert json.loads(archive.read("manifest.json")) == {

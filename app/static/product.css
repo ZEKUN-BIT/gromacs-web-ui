@@ -129,7 +129,7 @@ body[data-form-mode="guided"] .mdp-section:not(:has([name="mdp_override_enabled"
 .template-picker .import-template { display: inline-flex; align-items: center; gap: 0; min-height: 40px; }
 .protocol-card { border: 1px solid var(--line); border-radius: var(--radius-lg); overflow: hidden; }
 .protocol-heading, .protocol-empty { display: flex; align-items: center; gap: 12px; padding: 16px; }
-.protocol-mark { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: var(--radius); background: var(--green-soft); color: var(--green); }
+.protocol-mark { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: var(--radius); background: var(--accent-soft); color: var(--accent); }
 .protocol-mark::before { width: 22px; height: 22px; margin: 0; }
 .protocol-heading > div { min-width: 0; overflow-wrap: anywhere; }
 .protocol-heading h3 { margin: 0 0 3px; color: var(--ink); font-size: var(--text-section); line-height: 1.4; }

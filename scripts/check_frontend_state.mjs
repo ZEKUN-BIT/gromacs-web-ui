@@ -4,8 +4,8 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import { webcrypto } from "node:crypto";
 
-const source = readFileSync(new URL("../app/static/js/jobs.js", import.meta.url), "utf8");
-const start = source.indexOf("let jobsRequestGeneration = 0;");
+const source = readFileSync(new URL("../frontend/controllers/jobs.js", import.meta.url), "utf8");
+const start = source.indexOf("const detailSnapshots = new WeakMap();");
 const end = source.indexOf("/* ---------- 活动任务详情", start);
 assert(start >= 0 && end > start);
 const deferred = () => {
@@ -17,7 +17,7 @@ const firstDetail = deferred();
 const pendingDetail = deferred();
 const pages = [];
 const context = {
-  state: { jobFilter: "old", jobsOffset: 0, activeJobId: "old-job", jobsBusy: false },
+  state: { workspaceView: "detail", jobFilter: "old", jobsOffset: 0, activeJobId: "old-job", jobsBusy: false },
   URLSearchParams,
   CustomEvent: class {},
   window: { dispatchEvent() {} },
@@ -50,8 +50,8 @@ console.log("An old detail 404 cannot replace the latest search results.");
 
 // Exercise the actual upload implementation with explicitly dispatched XHR
 // events, including upload completion before the server finishes preparing.
-const uploadSource = readFileSync(new URL("../app/static/js/submission-upload.js", import.meta.url), "utf8");
-const coreSource = readFileSync(new URL("../app/static/js/core.js", import.meta.url), "utf8");
+const uploadSource = readFileSync(new URL("../frontend/controllers/submission-upload.js", import.meta.url), "utf8");
+const coreSource = readFileSync(new URL("../frontend/controllers/core.js", import.meta.url), "utf8");
 const formatStart = coreSource.indexOf("export function formatApiError(detail) {");
 const formatEnd = coreSource.indexOf("let confirmDialogResolver", formatStart);
 assert(formatStart >= 0 && formatEnd > formatStart);
@@ -205,9 +205,9 @@ class TestElement extends FakeEvents {
   removeAttribute(name) { delete this[name]; }
   append(...nodes) { this.children.push(...nodes); }
 }
-const organizationSource = readFileSync(new URL("../app/static/js/result-summary.js", import.meta.url), "utf8");
+const organizationSource = readFileSync(new URL("../frontend/controllers/result-summary.js", import.meta.url), "utf8");
 function organizationHarness(storage = new Map(), failStorage = false) {
-  const ids = ["organization-form", "organization-summary", "job-project", "job-tags", "job-notes", "job-pinned", "download-result-bundle", "result-summary-content"];
+  const ids = ["organization-draft-status", "organization-form", "organization-summary", "job-project", "job-tags", "job-notes", "job-pinned", "download-result-bundle", "result-summary-content"];
   const elements = new Map(ids.map(id => [id, new TestElement()]));
   const form = elements.get("organization-form");
   const submit = new TestElement(); submit.type = "submit";
@@ -218,7 +218,7 @@ function organizationHarness(storage = new Map(), failStorage = false) {
   const requests = [];
   const messages = [];
   const sandbox = {
-    state: { activeJobId: null }, product: { available: true },
+    resultSummary: { set() {} }, state: { activeJobId: null }, product: { available: true },
     document: { querySelector(selector) { return elements.get(selector.slice(1)) || form.children.find(element => element.id === selector.slice(1)); }, createElement() { return new TestElement(); } },
     window: events,
     localStorage: {
@@ -331,6 +331,8 @@ const artifacts = {
   renderActiveJob() { return artifacts.refreshJobArtifacts({ id: artifacts.state.activeJobId, status: "completed" }); },
   renderResearch() {}, updatePlotOptions() {}, renderPlots() {},
 };
+artifacts.fileResults = {set(value) { artifacts.fileModel = value; }};
+artifacts.qualityResults = {set(value) { artifacts.qualityModel = value; }};
 vm.createContext(artifacts);
 vm.runInContext(source.slice(artifactStart, artifactEnd), artifacts);
 const failedFiles = artifacts.renderActiveJob();
@@ -338,10 +340,8 @@ artifactRequests.at(-1).reject(new Error("temporary outage <script>"));
 await failedFiles;
 assert.equal(artifacts.state.artifactKey, "");
 assert.equal(artifacts.els.fileCount.textContent, "读取失败");
-assert.match(artifacts.els.outputFiles.children[0].textContent, /文件列表加载失败/);
-const retry = artifacts.els.outputFiles.children[1];
-retry.emit("click");
-assert.equal(retry.disabled, true);
+assert.match(artifacts.fileModel.error, /文件列表加载失败/);
+artifacts.fileModel.retry();
 artifactRequests.at(-1).resolve({ files: [{ path: "recovered.xtc" }] });
 await new Promise(resolve => setImmediate(resolve));
 assert.equal(artifacts.els.outputFiles.textContent, "recovered.xtc");
@@ -378,7 +378,7 @@ artifacts.state.detailTab = "quality";
 const failedQuality = artifacts.renderActiveJob();
 artifactRequests.at(-1).reject(new Error("quality file discovery failed"));
 await failedQuality;
-assert.match(artifacts.els.qualityReports.children[0].textContent, /加载失败/);
+assert.match(artifacts.qualityModel.error, /加载失败/);
 assert.equal(artifacts.state.artifactKey, "");
 console.log("File list failures show retry controls and recover; stale task/tab responses cannot replace newer results or invalidate their cache.");
 
@@ -425,14 +425,14 @@ artifacts.state.detailTab = "plots";
 for (const sampleCount of [10, 20]) {
   artifactNow += 6000;
   const pending = artifacts.refreshJobArtifacts(runningJob);
-  artifactRequests.at(-2).resolve({ files: [{ path: "energy.xvg", size: sampleCount * 20 }] });
+  assert.match(artifactRequests.at(-1).url, /\/plots\?/);
   artifactRequests.at(-1).resolve({ plots: [{ path: "energy.xvg", sample_count: sampleCount }] });
   await pending;
 }
 assert.equal(plotRenders.at(-1)[0].sample_count, 20);
 console.log("Visible running artifacts and plots refresh within one step; pending reads, hidden views and terminal caches stay bounded.");
 
-const logSource = readFileSync(new URL("../app/static/js/log-viewer.js", import.meta.url), "utf8");
+const logSource = readFileSync(new URL("../frontend/controllers/log-viewer.js", import.meta.url), "utf8");
 const logHarness = {
   state: { activeJobId: "log-job", logOffset: 0, logText: "", logTailOmittedBytes: 0, logTrimmedChars: 0 },
   MAX_LOG_CHARS: 10,
@@ -441,6 +441,8 @@ const logHarness = {
   window: { setTimeout() {}, clearTimeout() {}, getSelection() { return null; } },
   updateText(element, text) { element.textContent = text; },
 };
+logHarness.flushSync = commit => commit();
+logHarness.logView = {set({text}) { logHarness.els.jobLog.textContent = text; }};
 vm.createContext(logHarness);
 vm.runInContext(logSource.replace(/^import .*\n/gm, "").replaceAll("export ", ""), logHarness);
 logHarness.appendLogChunk({ start: 2048, offset: 2053, text: "hello" });

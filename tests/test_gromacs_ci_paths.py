@@ -36,7 +36,7 @@ def test_simulation_and_analysis_changes_trigger_real_gromacs(path):
 
 
 def test_documentation_and_frontend_changes_do_not_trigger_real_gromacs():
-    assert not requires_gromacs(["README.md", "docs/USAGE.md", "app/static/js/jobs.js", "app/templates/index.html"])
+    assert not requires_gromacs(["README.md", "docs/USAGE.md", "frontend/controllers/jobs.js", "app/templates/index.html"])
     assert not requires_gromacs([])
 
 

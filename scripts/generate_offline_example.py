@@ -69,7 +69,7 @@ def generate(gmx: str, output: Path) -> dict:
             axis.spines[["top", "right"]].set_visible(False)
         axes[-1].set_xlabel("Time (ps)")
         figure.suptitle("64-atom argon tutorial · 1 ps · fixed seed 20261019", fontsize=13)
-        figure.savefig(workdir / "example-energy.png", dpi=150)
+        figure.savefig(workdir / "example-energy.png", dpi=150, pil_kwargs={"optimize": True})
         plt.close(figure)
 
         manifest_path = workdir / "experiment-manifest.json"

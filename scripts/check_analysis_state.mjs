@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
-const source = readFileSync(new URL("../app/static/js/existing-analysis.js", import.meta.url), "utf8");
+const source = readFileSync(new URL("../frontend/controllers/existing-analysis.js", import.meta.url), "utf8");
 const parser = source.slice(source.indexOf("export async function readAnalysisPreparation"), source.indexOf("export function bindExistingAnalysis"))
   .replace("export async function", "async function");
 const context = vm.createContext({ TextDecoder, Error });

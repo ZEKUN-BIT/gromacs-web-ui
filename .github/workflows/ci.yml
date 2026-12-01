@@ -57,11 +57,19 @@ jobs:
       - run: ruff check app scripts tests
       - run: ruff format --check app tests
       - run: python scripts/sync_frontend_assets.py --check
-      - name: Lint frontend modules
+      - uses: actions/setup-node@v4
+        if: matrix.python-version == '3.12'
+        with:
+          node-version: 22.22.2
+          cache: npm
+      - name: Lint frontend and verify shipped React assets
         if: matrix.python-version == '3.12'
         run: |
-          npm ci --no-audit --no-fund
+          npm ci --ignore-scripts --no-audit --no-fund
           npm run lint
+          npm run build
+          test -z "$(git status --porcelain --untracked-files=all -- app/static/ui)"
+          python scripts/sync_frontend_assets.py --check
       - run: pytest -m "not gromacs_integration" --cov=app --cov-report=term
       - name: Install browser test tools
         if: matrix.python-version == '3.12'

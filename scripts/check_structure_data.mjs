@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import {
   MAX_STRUCTURE_ATOMS, MAX_STRUCTURE_BYTES, prepareStructure, readStructureResponse, structureFiles, structureFormat,
-} from "../app/static/js/structure-data.js";
+} from "../frontend/controllers/structure-data.js";
 
 const pdb = "ATOM      1  CA  ALA A   1      11.000  -2.000   3.500  1.00  0.00           C";
 const water = pdb.replace("ALA", "HOH");

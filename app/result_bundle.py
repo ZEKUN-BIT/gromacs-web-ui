@@ -13,6 +13,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
+from fastapi.responses import StreamingResponse
+
 from .execution import live_process_identities
 from .gromacs import utc_now
 
@@ -27,14 +29,7 @@ REPORT_NAMES = {
     "structural-convergence.json",
     "structure-preflight.txt",
 }
-SUMMARY_CSS = """
-body{max-width:1040px;margin:40px auto;padding:0 24px;font:16px/1.65 system-ui,sans-serif;color:#242a30;background:#f8fafb}
-h1{line-height:1.3;overflow-wrap:anywhere}h2{margin-top:32px}a{color:#16786f}dt{font-weight:600}dd{margin:0 0 12px;overflow-wrap:anywhere}
-table{width:100%;border-collapse:collapse}td{border-bottom:1px solid #d9dfe4;padding:8px;overflow-wrap:anywhere}
-pre{white-space:pre-wrap;overflow-wrap:anywhere;background:white;padding:16px}
-img{max-width:100%;height:auto}figure{margin:20px 0}small,figcaption{color:#626d77}
-.notice{border-left:4px solid #b86f1c;padding:8px 16px;background:#fff4dc}
-"""
+REPORT_STYLESHEET = Path(__file__).parent / "static" / "examples" / "report.css"
 
 
 def read_regular(path: Path, limit: int, *, root: Path | None = None) -> bytes:
@@ -108,6 +103,20 @@ def quality_summary(workdir: Path) -> list[dict]:
             }
         )
     return summaries
+
+
+class ArchiveResponse(StreamingResponse):
+    def __init__(self, archive, disposition):
+        self.archive = archive
+        super().__init__(
+            iter(lambda: archive.read(128 * 1024), b""), media_type="application/zip", headers={"Content-Disposition": disposition}
+        )
+
+    async def __call__(self, scope, receive, send):
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            self.archive.close()
 
 
 def build_result_bundle(store, job_id: str):
@@ -203,7 +212,7 @@ def build_result_bundle(store, job_id: str):
                 summary.update(files=included, skipped_files=skipped)
                 bundle.writestr("summary.json", json.dumps(summary, ensure_ascii=False, indent=2))
                 bundle.writestr("index.html", render_summary(summary))
-                bundle.writestr("report.css", SUMMARY_CSS)
+                bundle.writestr("report.css", REPORT_STYLESHEET.read_bytes())
                 bundle.writestr(
                     "README.txt",
                     "离线打开 index.html 查看摘要。summary.json 提供结构化记录。files/ 保留报告、参数及图表原文件。\n"
@@ -242,11 +251,12 @@ def render_summary(summary: dict) -> str:
     skipped = "".join(f"<li>{escape(item['path'])}：{escape(item['reason'])}</li>" for item in summary["skipped_files"])
     limitations = "".join(f"<li>{escape(item)}</li>" for item in summary["limitations"])
     return f"""<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'">
 <title>{title} · GROMACS 结果摘要</title><link rel="stylesheet" href="report.css">
-<body><small>GROMACS Console · 可离线查看 · {escape(summary["exported_at"])}</small><h1>{title}</h1>
-<div class="notice"><ul>{limitations}</ul></div><h2>实验记录</h2><dl>{facts}</dl><h2>质量检查</h2><ul>{checks or "<li>未找到可读取的质量报告；请先完成相应分析。</li>"}</ul>
+<body><header><small>GROMACS Console · 可离线查看 · {escape(summary["exported_at"])}</small><h1>{title}</h1></header><main>
+<section class="notice"><h2>阅读结果前</h2><ul>{limitations}</ul></section><h2>实验记录</h2><dl>{facts}</dl><h2>质量检查</h2><ul>{checks or "<li>未找到可读取的质量报告；请先完成相应分析。</li>"}</ul>
 <h2>图表</h2>{images or "<p>尚无 PNG 图表；可下载 XVG 原始数据继续绘图。</p>"}
 <h2>协议参数</h2><pre>{escape(json.dumps(summary["parameters"], ensure_ascii=False, indent=2))}</pre>
 <h2>输入校验记录</h2><pre>{escape(json.dumps(summary["input_hashes"], ensure_ascii=False, indent=2))}</pre>
-<h2>包含的文件</h2><table>{files}</table><h2>未包含的候选文件</h2><ul>{skipped or "<li>无</li>"}</ul></body></html>"""
+<h2>包含的文件</h2><table><thead><tr><th scope="col">文件名</th><th scope="col">大小</th></tr></thead><tbody>{files}</tbody></table><h2>未包含的候选文件</h2><ul>{skipped or "<li>无</li>"}</ul></main></body></html>"""

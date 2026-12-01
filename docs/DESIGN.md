@@ -1,27 +1,27 @@
 ---
 name: GROMACS 控制台
 description: Local molecular dynamics runbench for guided GROMACS workflows
-# Runtime values are defined in app/static/design-tokens.css.
+# Runtime values are defined in the shared tokens and frontend/workbench-theme.css.
 colors:
-  paper: "#f5f7fa"
+  paper: "#ffffff"
   panel: "#ffffff"
-  field: "#f7f9fb"
-  rail: "#f0f3f6"
-  ink: "#202b3b"
-  muted: "#55657a"
-  line: "#e2e8f0"
-  action-teal: "#0b786f"
+  field: "#f4f5f4"
+  rail: "#fafbfa"
+  ink: "#181d18"
+  muted: "#637268"
+  line: "#b7c5bc"
+  action-green: "#147f3b"
   on-action: "#ffffff"
-  success-green: "#237951"
-  success-soft: "#edf7f1"
-  info-soft: "#eaf5f2"
-  warning-amber: "#936316"
+  success-green: "#186444"
+  success-soft: "#e4f4ea"
+  info-soft: "#e2f2fb"
+  warning-amber: "#81500b"
   danger-red: "#b43e3e"
   danger-soft: "#fff0ee"
 typography:
   display:
     fontFamily: "Inter, system-ui, -apple-system, BlinkMacSystemFont, Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, Source Han Sans SC, sans-serif"
-    fontSize: "24px"
+    fontSize: "28px"
     fontWeight: 600
     lineHeight: 1.4
     letterSpacing: "0"
@@ -114,7 +114,7 @@ spacing:
   2xl: "24px"
 components:
   button-primary:
-    backgroundColor: "{colors.action-teal}"
+    backgroundColor: "{colors.action-green}"
     textColor: "{colors.on-action}"
     rounded: "{rounded.sm}"
     padding: "0 24px"
@@ -141,37 +141,38 @@ components:
 
 This interface is an operating surface for scientific work. It should feel like a reliable local instrument panel: direct, readable, dense where useful, and explicit about state. The design should not compete with the simulation task.
 
-The visual system uses a neutral task rail, distinct work surfaces, restrained borders, and a teal accent for primary actions and current selection. The palette follows the system light/dark preference. Scientific terminology remains visible and practical; guidance is delivered through readiness states, command preview, and run checks rather than promotional copy.
+The visual system uses a neutral task rail, distinct work surfaces, restrained borders, and the original green accent for primary actions and current selection. The palette follows the system light/dark preference. Scientific terminology remains visible and practical; guidance is delivered through readiness states, command preview, and run checks rather than promotional copy.
 
 **Key Characteristics:**
 
 - Dense but readable form controls.
 - Visible execution state and command transparency.
 - Chinese-first labels with GROMACS terms preserved.
-- Accent color used for selection and readiness, not decoration.
+- Green highlights actions and focus. Completed tasks use a darker green in light mode.
 
 ## Source of Truth
 
-`app/static/design-tokens.css` owns font loading, the light/dark palette, typography scale, spacing, radii, and shared shadows. The stylesheet order is `design-tokens.css` → `styles.css` → `icons.css` → `desktop.css` → `product.css` → `agent.css` → `workflow-feedback.css`. Theme tokens must not be redefined in component stylesheets.
+For current screen layouts and semantic colors, see the [Astryx workbench design](../.stitch/DESIGN.md). `app/static/design-tokens.css` supplies base tokens and local font loading. The stylesheet order is `design-tokens.css` → `styles.css` → `icons.css` → `desktop.css` → `product.css` → `agent.css` → `workflow-feedback.css` → `structure.css` → the built Astryx workbench theme. `frontend/workbench-theme.css` maps the base tokens onto the React workbench.
 
 `styles.css` owns common fields, buttons, focus treatment, and workspace/detail/research navigation. `desktop.css` contains workstation and scientific component layout. `product.css` contains onboarding, organization, dialogs, and viewport-specific adjustments. `agent.css` contains AI workspace components; `workflow-feedback.css` contains connection and validation feedback. Extend the existing component or its named variant instead of appending another global override. Keep responsive differences in their media rules.
 
 ## Colors
 
-The palette uses cool neutral work surfaces with teal actions and semantic green, amber, and red status colors.
+Light mode uses white surfaces, green controls and pale green selections. Dark mode pairs charcoal-green surfaces with soft green controls. Running, completed, queued and failed tasks each have a distinct color and a text label.
 
 | Token | Light | Dark | Purpose |
 | --- | --- | --- | --- |
-| `--paper` | `#f5f7fa` | `#151c24` | Workspace background |
-| `--panel` | `#ffffff` | `#1c2530` | Panels and fields |
-| `--field` | `#f7f9fb` | `#222e3b` | Secondary surfaces |
-| `--rail-background` | `#f0f3f6` | `#19222c` | Task navigation |
-| `--ink` | `#202b3b` | `#e6edf5` | Primary text |
-| `--muted` | `#55657a` | `#a3b2c4` | Secondary text |
-| `--blue` | `#0b786f` | `#85d6c6` | Actions, links, and focus |
-| `--on-accent` | `#ffffff` | `#172c31` | Text on primary actions |
-| `--green` | `#237951` | `#8bd4b0` | Success |
-| `--amber` | `#936316` | `#e4ba73` | Warnings |
+| `--paper` | `#ffffff` | `#171b19` | Workspace background |
+| `--panel` | `#ffffff` | `#1e2420` | Panels and fields |
+| `--field` | `#f4f5f4` | `#272e29` | Secondary surfaces |
+| `--rail-background` | `#fafbfa` | `#191e1b` | Task navigation |
+| `--ink` | `#181d18` | `#e5ebe7` | Primary text |
+| `--muted` | `#637268` | `#abb8af` | Secondary text |
+| `--accent` | `#147f3b` | `#80c997` | Actions, links, and focus |
+| `--on-accent` | `#ffffff` | `#14261a` | Text on primary actions |
+| `--running` | `#075e87` | `#82cdf4` | Running |
+| `--success` | `#186444` | `#82d8aa` | Success |
+| `--amber` | `#81500b` | `#e4ba73` | Warnings |
 | `--red` | `#b43e3e` | `#ee9b96` | Errors and destructive actions |
 
 Secondary text must reach at least 4.5:1 against its actual background, including sidebar, selected, hover, and focus states. `--muted` has margin above that threshold on the light neutral surfaces; changing a background still requires measuring the resulting pair. Disabled controls and decorative icons are evaluated separately from ordinary text. Focus outlines must remain visible and statuses must also use text or symbols.
@@ -190,7 +191,7 @@ The shared UI stack is `Inter, system-ui, -apple-system, BlinkMacSystemFont, Seg
 
 ### Hierarchy
 
-- **Page Title** (600, 24px, 1.4): Screen title on desktop.
+- **Page Title** (600, 28px, 1.4): Screen title on desktop.
 - **Chat Heading** (600, 22px, 1.4): Heading in the AI workspace.
 - **Panel and Brand Title** (600, 16px, 1.5): Desktop panel, form column, and app identity headings.
 - **Result and Dialog Title** (600, 18px, 1.5): Larger result and dialog headings.
@@ -208,9 +209,9 @@ Use only 400, 500, and 600 for the UI hierarchy. Keep Chinese text at least 12px
 
 ## Layout
 
-The app uses a persistent left rail and a right-side workbench. The structure viewer and parameter panel stay side by side. The workbench has a 1200px minimum width; smaller windows scroll horizontally rather than switching layouts. The primary reading order is: choose workflow, satisfy inputs, inspect commands, run job, read logs, download files.
+On desktop, the task rail sits to the left of the workbench. The composer places the form before the structure preview. At 900px and below the rail collapses, and at 740px and below the form and preview stack. The primary reading order is: choose workflow, satisfy inputs, inspect commands, run job, read logs, download files.
 
-Form groups use CSS Grid with stable minimum widths so long Chinese labels and scientific terms wrap inside their cells without changing neighboring controls. Monitor panels use a left stack for command preview and outputs, plus a right job panel for status, progress, and logs.
+Form groups use CSS Grid with stable minimum widths so long Chinese labels and scientific terms wrap inside their cells without changing neighboring controls. The overview pairs the current structure with execution metrics. Each of the other five analysis tabs uses the full analysis area.
 
 ## Elevation & Depth
 
@@ -230,7 +231,7 @@ The shape system is compact and consistent. Shared controls use the 8px radius t
 ### Buttons
 
 - **Shape:** Compact rounded rectangle (8px).
-- **Primary:** Teal background with theme-aware contrasting text, 42px minimum height.
+- **Primary:** Green background with theme-aware contrasting text, 42px minimum height.
 - **Disabled:** Secondary surface, muted text, and a clear "补全输入" label when required inputs are missing.
 - **Hover / Focus:** Color change and a 2px visible focus outline with 3px offset; no movement.
 
@@ -250,7 +251,7 @@ The shape system is compact and consistent. Shared controls use the 8px radius t
 ### Inputs / Fields
 
 - **Style:** Label above input, 40px minimum height, 8px radius, solid border.
-- **Focus:** Teal outline and soft focus ring with no layout shift.
+- **Focus:** Green outline and soft focus ring with no layout shift.
 - **Error / Disabled:** Error text must name the recovery action, not only the failure.
 
 ### Navigation

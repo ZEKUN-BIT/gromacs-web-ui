@@ -119,6 +119,23 @@ def _rewrite_uploaded_file_references(params: dict, name_map: dict[str, str]) ->
                 ligand[field] = name_map[value]
 
 
+class StagedUpload(UploadFile):
+    def __init__(self, handle, *, filename, headers):
+        super().__init__(handle, filename=filename, headers=headers, size=0)
+        self.digest = hashlib.sha256()
+
+    async def write(self, data: bytes) -> None:
+        self.size += len(data)
+        if self.size > MAX_UPLOAD_FILE_BYTES:
+            raise HTTPException(413, "File exceeds the upload limit.")
+
+        def append():
+            self.file.write(data)
+            self.digest.update(data)
+
+        await run_in_threadpool(append)
+
+
 async def stage_uploads(
     files: list[UploadFile],
     temp_dir: Path,
@@ -157,19 +174,27 @@ async def stage_uploads(
             handle.write(chunk)
             digest.update(chunk)
 
-        try:
-            with target.open("wb") as handle:
-                while chunk := await upload.read(UPLOAD_CHUNK_BYTES):
-                    file_bytes += len(chunk)
-                    total_bytes += len(chunk)
-                    if file_bytes > max_file_bytes:
-                        raise HTTPException(status_code=413, detail=f"File '{filename}' exceeds the upload limit.")
-                    if total_bytes > max_total_bytes:
-                        raise HTTPException(status_code=413, detail="Total upload size exceeds the request limit.")
-                    await run_in_threadpool(write_chunk, handle, chunk)
-        except Exception:
-            target.unlink(missing_ok=True)
-            raise
+        if isinstance(upload, StagedUpload):
+            file_bytes = upload.size
+            total_bytes += file_bytes
+            if file_bytes > max_file_bytes or total_bytes > max_total_bytes:
+                raise HTTPException(413, "File or request exceeds the upload limit.")
+            Path(upload.file.name).replace(target)
+            digest = upload.digest
+        else:
+            try:
+                with target.open("wb") as handle:
+                    while chunk := await upload.read(UPLOAD_CHUNK_BYTES):
+                        file_bytes += len(chunk)
+                        total_bytes += len(chunk)
+                        if file_bytes > max_file_bytes:
+                            raise HTTPException(status_code=413, detail=f"File '{filename}' exceeds the upload limit.")
+                        if total_bytes > max_total_bytes:
+                            raise HTTPException(status_code=413, detail="Total upload size exceeds the request limit.")
+                        await run_in_threadpool(write_chunk, handle, chunk)
+            except Exception:
+                target.unlink(missing_ok=True)
+                raise
         uploaded_names.append(filename)
         if hashes is not None:
             stat = target.stat()
@@ -316,6 +341,23 @@ def relative_files(workdir: Path, max_files: int = 1000) -> list[dict]:
 
 
 _PREFERRED_STRUCTURE = re.compile(r"(?:^|/)(?:confout|final|md(?:_[^/]*)?)\.(?:gro|pdb)$", re.I)
+
+
+def page_from_file_index(files: list[dict], *, search: str, offset: int, limit: int, structures_only: bool) -> dict:
+    needle = search.casefold()
+    matches = [f for f in files if needle in f["path"].casefold()] if needle else files
+    if structures_only:
+        matches = [f for f in matches if f["path"].lower().endswith((".pdb", ".gro"))]
+        # The index already uses path order. A stable sort promotes final structures.
+        matches.sort(key=lambda f: not _PREFERRED_STRUCTURE.search(f["path"]))
+    return {
+        "files": matches[offset : offset + limit],
+        "total": len(matches),
+        "offset": offset,
+        "limit": limit,
+        "has_more": offset + limit < len(matches),
+        "truncated": False,
+    }
 
 
 def relative_file_page(workdir: Path, *, search: str, offset: int, limit: int, structures_only: bool = False) -> dict:

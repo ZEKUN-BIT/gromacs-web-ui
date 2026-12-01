@@ -9,14 +9,14 @@ from pathlib import Path
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse
 
 from .catalog import JobOrganization, ProtocolTemplate, list_templates, project_catalog, save_template
 from .demo import create_example
 from .diagnostics import environment_diagnostics
 from .gromacs import detect_gromacs, utc_now
 from .models import SimulationParams
-from .result_bundle import build_result_bundle, quality_summary
+from .result_bundle import ArchiveResponse, build_result_bundle, quality_summary
 
 
 def product_router(get_store: Callable, get_settings: Callable, check_origin: Callable, base_dir: Path) -> APIRouter:
@@ -87,16 +87,7 @@ def product_router(get_store: Callable, get_settings: Callable, check_origin: Ca
         except (RuntimeError, OSError, ValueError) as exc:
             raise HTTPException(409, detail=str(exc)) from exc
 
-        def chunks():
-            try:
-                while chunk := archive.read(128 * 1024):
-                    yield chunk
-            finally:
-                archive.close()
-
-        return StreamingResponse(
-            chunks(), media_type="application/zip", headers={"Content-Disposition": 'attachment; filename="gromacs-results.zip"'}
-        )
+        return ArchiveResponse(archive, 'attachment; filename="gromacs-results.zip"')
 
     @router.post("/examples/start")
     def start_example():

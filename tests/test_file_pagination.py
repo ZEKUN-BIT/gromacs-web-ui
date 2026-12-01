@@ -75,3 +75,31 @@ def test_structure_filter_prioritizes_results_before_paginating(tmp_path, monkey
     assert not any(name.endswith(".bak") for name in names)
     assert client.get(url + "?structures_only=true&search=FINAL").json()["total"] == 1
     assert client.get(url + "?limit=200").json()["total"] == 442
+
+
+def test_report_discovery_counts_reports_only(tmp_path):
+    for n in range(1100):
+        (tmp_path / f"output-{n}").touch()
+    for n in range(14):
+        (tmp_path / f"quality-{n:02d}.json").write_text("{}")
+    (tmp_path / "quality-link.json").symlink_to(tmp_path / "quality-01.json")
+    reports = job_file_listing.quality_file_list(tmp_path)
+    assert reports["report_count"] == 14 and reports["truncated"]
+    assert [row["path"] for row in reports["files"]] == [f"quality-{n:02d}.json" for n in range(12)]
+
+
+def test_terminal_index_reused_across_pages_until_revision_changes(tmp_path, monkeypatch):
+    from unittest.mock import Mock
+
+    scan = Mock(wraps=job_file_listing.relative_file_page)
+    monkeypatch.setattr(job_file_listing, "relative_file_page", scan)
+    meta = {"workdir": str(tmp_path), "status": "completed"}
+    store = object()
+    (tmp_path / "one.xvg").touch()
+    for offset, search in [(0, ""), (1, ""), (0, "XVG")]:
+        assert job_file_listing.list_job_files(store, "j", meta, limit=1, offset=offset, search=search)["total"] == 1
+    assert scan.call_count == 1
+    (tmp_path / "two.xvg").touch()
+    meta["storage_revision"] = 1
+    assert job_file_listing.list_job_files(store, "j", meta, limit=1, offset=1, search="")["total"] == 2
+    assert scan.call_count == 2

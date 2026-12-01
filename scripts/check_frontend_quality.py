@@ -50,11 +50,19 @@ def compare_image(actual: Path, expected: Path, diff_path: Path, threshold: floa
 def run(artifact_dir: Path, update: bool, visual: bool = True) -> None:
     artifact_dir.mkdir(parents=True, exist_ok=True)
     budgets = json.loads(BUDGETS.read_text())
+    static = ROOT / "app/static"
+    bundle = static / "ui"
     resources = {
-        kind: sum(p.stat().st_size for p in (ROOT / "app/static").rglob(pattern))
-        for kind, pattern in (("javascript_bytes", "js/*.js"), ("css_bytes", "*.css"), ("font_bytes", "fonts/*.woff2"))
+        kind: sum(p.stat().st_size for p in static.rglob(pattern) if not p.is_relative_to(bundle))
+        for kind, pattern in (("css_bytes", "*.css"), ("font_bytes", "fonts/*.woff2"))
     }
     resources["structure_viewer_bytes"] = sum(p.stat().st_size for p in (ROOT / "app/static/vendor/3dmol").glob("*.js"))
+    for kind, key in (("js", "javascript_bytes"), ("css", "bundle_css_bytes")):
+        resources[key] = sum(p.stat().st_size for p in bundle.rglob(f"*.{kind}"))
+    table_chunks = list((bundle / "assets").glob("ResidueComparisonTable-*.js"))
+    assert len(table_chunks) == 1, "Expected one lazy residue comparison chunk"
+    resources["residue_table_bytes"] = table_chunks[0].stat().st_size
+    resources["javascript_bytes"] -= resources["residue_table_bytes"]
     for name, size in resources.items():
         assert size <= budgets[name], f"{name}: {size} exceeds {budgets[name]}"
     report = {
@@ -97,6 +105,11 @@ def run(artifact_dir: Path, update: bool, visual: bool = True) -> None:
         # The task stream in this fixture is synthetic, so publish a heartbeat.
         page.evaluate("window.testStreams.at(-1).dispatchEvent(new MessageEvent('ping',{data:'{}'}))")
 
+        nav = page.get_by_role("navigation", name="工作区", exact=True)
+        expect(nav.locator("button.astryx-button")).to_have_count(3)
+        page.keyboard.press("Control+k")
+        expect(page.locator("#job-filter")).to_be_focused()
+
         for view in ("compose", "agent", "detail"):
             if view == "agent":
                 page.locator("#open-agent").click()
@@ -105,8 +118,15 @@ def run(artifact_dir: Path, update: bool, visual: bool = True) -> None:
                 page.locator("#agent-message").focus()
             else:
                 page.locator(f'[data-workspace-view="{view}"]').click()
+            selected = nav.locator('[aria-pressed="true"]')
+            expect(selected).to_have_count(1)
+            expect(selected).to_have_attribute("data-workspace-view", view)
+            # A missing compiled color-scheme can invalidate every light-dark() token.
+            # Check the rendered surface, including the dark-mode build output.
+            expect(selected).not_to_have_css("background-color", "rgba(0, 0, 0, 0)")
             if view == "detail":
                 expect(page.locator("#job-status")).to_have_text("已完成")
+                expect(page.locator("#job-metrics .astryx-metadata-list dt")).to_have_count(4)
             page.evaluate("document.fonts.ready")
             page.evaluate("window.scrollTo(0,0)")
             # Finish native transitions before contrast/screenshot sampling.

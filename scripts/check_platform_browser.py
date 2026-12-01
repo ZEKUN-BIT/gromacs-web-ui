@@ -1,6 +1,6 @@
 """Native-font Chromium/Firefox checks, also runnable on Windows CI.
 
-The half-width viewport exercises the desktop canvas under zoom-like constraints,
+The half-width viewport exercises responsive reflow under zoom-like constraints,
 not native operating-system or browser zoom.
 """
 
@@ -42,15 +42,34 @@ def check(artifact_dir: Path) -> None:
                             # Exercise that layout without claiming native zoom.
                             page.set_viewport_size({"width": width // 2, "height": height // 2})
                             page.locator("#job-name").scroll_into_view_if_needed()
-                            expect(page.locator("#task-sidebar")).to_be_visible()
+                            sidebar = page.locator("#task-sidebar")
+                            toggle = page.locator("#toggle-sidebar")
+                            expect(sidebar).to_be_hidden()
+                            expect(toggle).to_have_attribute("aria-expanded", "false")
                             expect(page.locator("#job-name")).to_be_focused()
-                            assert page.evaluate("document.documentElement.scrollWidth > innerWidth"), (
-                                "Desktop canvas should scroll horizontally"
-                            )
+                            fits()
                             expect(page.locator("#job-name")).to_be_in_viewport()
                             page.screenshot(path=str(artifact_dir / f"{engine}-half-viewport.png"))
+                            toggle.click()
+                            expect(sidebar).to_be_visible()
+                            expect(toggle).to_have_attribute("aria-expanded", "true")
+                            toggle.click()
+                            expect(sidebar).to_be_hidden()
+                            page.set_viewport_size({"width": 390, "height": 844})
+                            page.locator('[data-workspace-view="detail"]').click()
+                            for tab in ("overview", "quality", "plots", "trajectory", "research", "files"):
+                                page.locator(f'[data-detail-tab="{tab}"]').click()
+                                expect(page.locator(f'[data-detail-panel="{tab}"]')).to_be_visible()
+                                fits()
+                            page.locator('#open-agent').click()
+                            expect(page.locator('#agent-message')).to_be_visible()
+                            fits()
                             page.set_viewport_size({"width": width, "height": height})
+                            expect(sidebar).to_be_visible()
                         page.locator('[data-workspace-view="detail"]').click()
+                        page.locator('[data-detail-tab="overview"]').click()
+                        expect(page.locator("#job-metrics dd #job-percent")).to_have_text("100.0%")
+                        fits()
                         page.locator('[data-detail-tab="files"]').click()
                         expect(page.locator('[data-detail-panel="files"]')).to_be_visible()
                         fits()

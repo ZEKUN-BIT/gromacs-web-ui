@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import fcntl
-import json
 import logging
 import math
 import os
@@ -14,13 +13,14 @@ from collections.abc import Sequence
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Any, Literal
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
-from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi import APIRouter, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
+from fastapi.routing import APIRoute
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ValidationError
 from starlette.concurrency import run_in_threadpool
@@ -31,7 +31,7 @@ from .analysis.comparison import compare_research_jobs, load_research_report
 from .analysis_stream import analysis_preparation_events
 from .api_errors import error_advice
 from .benchmark import create_benchmark
-from .diagnostics import environment_diagnostics, host_information
+from .diagnostics import HealthDiagnostics, host_information
 from .existing_analysis import analysis_inputs, analysis_source, create_existing_analysis, preflight_existing_analysis, source_file
 from .files import (
     DEFAULT_LOG_TAIL_BYTES,
@@ -50,8 +50,6 @@ from .gromacs import (
     apply_stdin_overrides,
     build_steps,
     copy_local_force_fields,
-    detect_gromacs,
-    discover_local_force_fields,
     force_fields_used_by_steps,
     load_settings,
     preview_mdp_overrides,
@@ -72,14 +70,18 @@ from .job_file_listing import (  # noqa: F401 - caches and limits are re-exporte
     XvgArchiveLimitError,
     forget_file_lists,
     list_job_files,
+    quality_file_list,
     xvg_archive,
 )
+from .job_sync import SelectedJobStream, document, fingerprint, public_detail
+from .job_sync import sse_event as _sse_event
 from .models import BenchmarkRequest, ExistingAnalysisRequest, ProtocolPreviewRequest, ResearchComparisonRequest, SimulationParams
 from .product_api import product_router
-from .progress import enrich_progress
 from .reproducibility import write_experiment_manifest
+from .result_bundle import ArchiveResponse
 from .storage import CleanupRequest, execute_cleanup, preview_cleanup, storage_overview
 from .submissions import prepare_submission, submission_status, validate_submission_id
+from .upload_stream import staged_multipart
 from .worker_health import worker_status as read_worker_status
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -91,10 +93,11 @@ STORE = JobStore(
 )
 
 
+HEALTH_DIAGNOSTICS = HealthDiagnostics()
 WEB_PROCESS_LOCK = None
 SSE_LOG_CHUNK_BYTES = 64 * 1024
 
-app = FastAPI(title="GROMACS Web UI", version="0.2.12")
+app = FastAPI(title="GROMACS Web UI", version="0.2.13")
 # Capture the running process identity once; files may be replaced by an update.
 # These public identifiers distinguish desktop instances, not authentication.
 RUNTIME_IDENTITY = {
@@ -284,11 +287,19 @@ def index() -> FileResponse:
 @app.get("/api/health")
 def health() -> dict:
     settings = current_settings()
+    diagnostics = HEALTH_DIAGNOSTICS.get(BASE_DIR, settings)
+    probe = diagnostics["gromacs"]
+    first_line = next((line.strip() for line in probe["version"].splitlines() if line.strip()), "")
     return {
         "settings": settings,
-        "gromacs": detect_gromacs(settings["gmx_bin"]),
-        "diagnostics": environment_diagnostics(BASE_DIR, settings),
-        "local_force_fields": discover_local_force_fields(BASE_DIR),
+        "gromacs": {
+            "available": probe["available"],
+            "binary": probe["binary"],
+            "version": (first_line or "unknown") if "returncode" in probe else None,
+            "message": first_line or probe.get("error") or ("not found" if not probe["resolved"] else ""),
+        },
+        "diagnostics": diagnostics,
+        "local_force_fields": diagnostics["force_fields"]["items"],
         "worker": worker_status(),
     }
 
@@ -312,6 +323,7 @@ def patch_settings(patch: SettingsPatch) -> dict:
     if "gmx_bin" in data:
         data["gmx_bin"] = data["gmx_bin"].strip() or "gmx"
     settings = save_settings(BASE_DIR, data)
+    HEALTH_DIAGNOSTICS.invalidate()
     STORE.configure(max_parallel=settings.get("max_parallel"), analysis_parallel=settings.get("analysis_parallel"))
     return settings
 
@@ -411,20 +423,15 @@ def _job_or_404(job_id: str) -> dict:
         raise HTTPException(status_code=404, detail="Job not found") from exc
 
 
-@app.get("/api/jobs")
+@app.get("/api/jobs", response_model=dict)
 def list_jobs(
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
     search: Annotated[str, Query(max_length=256)] = "",
     project: Annotated[str, Query(max_length=80)] = "",
-) -> dict:
-    return _job_page(limit, offset, search, project)
-
-
-def _job_page(limit: int, offset: int, search: str, project: str = "") -> dict:
-    options = _job_page_options(limit, offset, search, project)
-    page = STORE.list_page(**options)
-    return {**page, "search": options["search"]} if options.get("search") else page
+) -> Response:
+    payload, signature = STORE.list_page_snapshot(**_job_page_options(limit, offset, search, project))
+    return Response(payload, media_type="application/json", headers={"X-Jobs-Snapshot": signature, "Cache-Control": "private, no-cache"})
 
 
 def _job_page_options(limit: int, offset: int, search: str, project: str = "") -> dict:
@@ -453,18 +460,33 @@ def _job_page_options(limit: int, offset: int, search: str, project: str = "") -
     return {"limit": limit, "offset": offset, "project": project}
 
 
-@app.get("/api/jobs/{job_id}")
 def get_job(job_id: str) -> dict:
-    try:
-        detail = enrich_progress(STORE.get(job_id))
-        if detail.get("error"):
-            detail["failure_advice"] = error_advice(detail["error"])
-        return detail
-    except FileNotFoundError as exc:
-        raise HTTPException(status_code=404, detail="Job not found") from exc
+    return public_detail(_job_or_404(job_id))
 
 
-@app.post("/api/jobs")
+@app.get("/api/jobs/{job_id}", response_model=dict)
+def job_document(job_id: str) -> Response:
+    payload = document(get_job(job_id))
+    return Response(
+        payload, media_type="application/json", headers={"X-Job-Snapshot": fingerprint(payload), "Cache-Control": "private, no-cache"}
+    )
+
+
+class JobUploadRoute(APIRoute):
+    def get_route_handler(self):
+        handler = super().get_route_handler()
+
+        async def stage_request(request: Request):
+            async with staged_multipart(request, RUNTIME_ROOT / "incoming"):
+                return await handler(request)
+
+        return stage_request
+
+
+upload_router = APIRouter(route_class=JobUploadRoute)
+
+
+@upload_router.post("/api/jobs")
 async def create_job(
     params: Annotated[str | None, Form()] = None,
     files: Annotated[list[UploadFile], File()] = [],
@@ -501,6 +523,9 @@ async def create_job(
         )
     finally:
         await run_in_threadpool(shutil.rmtree, temp_dir, True)
+
+
+app.include_router(upload_router)
 
 
 def _prepare_uploaded_job(
@@ -652,8 +677,9 @@ def research_jobs(
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
     search: Annotated[str, Query(max_length=256)] = "",
+    include_total: bool = True,
 ) -> dict:
-    page = STORE.research_page(limit, offset, search)
+    page = STORE.research_page(limit, offset, search, include_total=include_total)
     return {**page, "truncated": page["has_more"]}
 
 
@@ -870,10 +896,6 @@ def job_log(
     return PlainTextResponse(_read_log_tail(path, tail))
 
 
-def _sse_event(event: str, payload: dict) -> str:
-    return f"event: {event}\ndata: {json.dumps(payload, ensure_ascii=False, separators=(',', ':'))}\n\n"
-
-
 @app.get("/api/events")
 async def job_events(
     request: Request,
@@ -884,46 +906,47 @@ async def job_events(
     jobs_search: Annotated[str, Query(max_length=256)] = "",
     jobs_project: Annotated[str, Query(max_length=80)] = "",
     log_generation: Annotated[str | None, Query(max_length=128)] = None,
+    jobs_snapshot: Annotated[str, Query(max_length=64)] = "",
+    detail_delta: bool = False,
+    detail_snapshot: Annotated[str, Query(max_length=64)] = "",
 ) -> StreamingResponse:
-    if job_id:
-        try:
-            await run_in_threadpool(STORE.get, job_id)
-        except FileNotFoundError as exc:
+    options = _job_page_options(50, jobs_offset, jobs_search, jobs_project)
+    store = STORE
+    try:
+        initial = await run_in_threadpool(store.workspace_snapshot, job_id=job_id, **options)
+    except FileNotFoundError as exc:
+        if not detail_delta:
             raise HTTPException(status_code=404, detail="Job not found") from exc
+        # The selected task may have been deleted while the browser was offline.
+        initial = None
 
-    async def stream():
-        jobs_signature = ""
-        job_signature = ""
+    async def stream(snapshot):
+        if snapshot is None:
+            yield _sse_event("deleted", {"id": job_id})
+            return
+        jobs_signature = jobs_snapshot
+        selected = SelectedJobStream(delta=detail_delta, known_detail=detail_snapshot)
+        token = None
         current_offset = log_offset
         current_generation = log_generation
         first_log_read = True
         heartbeat_at = 0.0
-        page_options = _job_page_options(50, jobs_offset, jobs_search, jobs_project)
         while not await request.is_disconnected():
-            payload, signature = await run_in_threadpool(STORE.list_page_snapshot, **page_options)
-            if signature != jobs_signature:
-                jobs_signature = signature
-                yield f"event: jobs\ndata: {payload}\n\n"
-            if job_id:
+            if snapshot is None:
                 try:
-                    detail = await run_in_threadpool(get_job, job_id)
-                except (FileNotFoundError, HTTPException):
+                    snapshot = await run_in_threadpool(store.workspace_snapshot, job_id=job_id, known_token=token, **options)
+                except FileNotFoundError:
                     yield _sse_event("deleted", {"id": job_id})
                     return
-                signature = json.dumps(
-                    [
-                        detail.get("updated_at"),
-                        detail.get("status"),
-                        detail.get("step_index"),
-                        detail.get("simulation_progress"),
-                        detail.get("progress_observation"),
-                    ],
-                    sort_keys=True,
-                )
-                if signature != job_signature:
-                    job_signature = signature
-                    yield _sse_event("job", detail)
-                log_path = STORE.log_path(job_id)
+            if snapshot.signature != jobs_signature:
+                jobs_signature = snapshot.signature
+                cursor = f"id: {jobs_signature}\n" if detail_delta else ""
+                yield f"event: jobs\n{cursor}data: {snapshot.page}\n\n"
+            if job_id:
+                event = await run_in_threadpool(selected.event, snapshot.changed_job)
+                if event:
+                    yield event
+                log_path = store.log_path(job_id)
                 from_tail = first_log_read and log_tail > 0 and current_generation is None and not current_offset
                 chunk = await run_in_threadpool(
                     read_log_chunk,
@@ -943,10 +966,12 @@ async def job_events(
                 heartbeat_at = now + 15
                 yield _sse_event("worker", await run_in_threadpool(worker_status))
                 yield _sse_event("ping", {"time": utc_now()})
+            token = snapshot.token
+            snapshot = None
             await asyncio.sleep(0.75)
 
     return StreamingResponse(
-        stream(),
+        stream(initial),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
@@ -979,8 +1004,11 @@ def job_files(
     offset: Annotated[int, Query(ge=0, le=1_000_000)] = 0,
     search: Annotated[str, Query(max_length=256)] = "",
     structures_only: bool = False,
+    quality_only: bool = False,
 ) -> dict:
     meta = _job_or_404(job_id)
+    if quality_only:
+        return quality_file_list(Path(meta["workdir"]))
     return list_job_files(STORE, job_id, meta, limit=limit, offset=offset, search=search, structures_only=structures_only)
 
 
@@ -1013,11 +1041,9 @@ def download_plot_data(job_id: str) -> Response:
     if content is None:
         raise HTTPException(status_code=404, detail="No XVG plot data found for this job")
     filename = f"{meta.get('directory_name') or job_id}-xvg.zip"
-    return Response(
-        content=content,
-        media_type="application/zip",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
-    )
+    encoded = quote(filename, safe="")
+    disposition = f'attachment; filename="{filename}"' if encoded == filename else f"attachment; filename*=UTF-8''{encoded}"
+    return ArchiveResponse(content, disposition)
 
 
 @app.get("/api/jobs/{job_id}/download")

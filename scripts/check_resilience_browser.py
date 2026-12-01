@@ -131,15 +131,10 @@ def run():
         expect(page.locator("#output-files .file-row")).to_have_count(100)
         group = page.locator('.file-group[data-group="trajectory"]')
         group.evaluate("el => el.open = true")
-        version = page.evaluate("document.querySelector('script[type=module]').src.split('?')[1]")
-        page.evaluate(
-            """async version => {
-            const {state} = await import('/static/js/core.js?' + version);
-            const {renderActiveJob} = await import('/static/js/jobs.js?' + version);
+        page.evaluate("""async () => {
+            const {state, renderActiveJob} = await import('/static/ui/workbench.js');
             state.artifactKey = ''; await renderActiveJob();
-        }""",
-            version,
-        )
+        }""")
         expect(group).to_have_attribute("open", "")
         search.fill("2504")
         expect(page.locator("#file-count")).to_have_text("1 个匹配")

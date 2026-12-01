@@ -122,9 +122,9 @@ def test_running_upgrade_exposes_product_api_and_preserves_runtime(installed_ser
     assert identity == {key: current[key] for key in ("version", "instance_id", "installation_sha256")}
     assert request(current["url"], "/api/product", as_json=True)["schema_version"] == 1
     page = request(current["url"])
-    assert all(text in page for text in ("协议模板", "引导视图", "专业视图", "运行教学示例", "/static/examples/index.html"))
+    assert all(text in page for text in ('id="app"', "正在加载工作台", "/static/ui/entry.js"))
     assert "教学" in request(current["url"], "/static/examples/index.html")
-    assert "bindWorkspace" in request(current["url"], "/static/js/workspace.js")
+    assert "createRoot" in request(current["url"], "/static/ui/entry.js")
     state = (root / "service.json").read_text()
     assert service.manage(root, "start") == current
     assert (root / "service.json").read_text() == state

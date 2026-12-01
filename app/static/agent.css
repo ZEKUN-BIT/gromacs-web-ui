@@ -39,8 +39,8 @@
 .agent-empty > p { max-width: 580px; margin: 12px auto 28px; line-height: var(--leading-chat); }
 .agent-starters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 0 auto; }
 .agent-starters button { --starter-accent: var(--blue); display: grid; align-content: start; gap: 10px; min-height: 112px; padding: 18px; text-align: left; border: 1px solid var(--line); border-radius: var(--radius); color: var(--ink); background: color-mix(in srgb, var(--starter-accent) 3%, var(--panel)); transition: border-color 140ms ease, background-color 140ms ease; }
-.agent-starters button:nth-child(2) { --starter-accent: #4e75a5; }
-.agent-starters button:nth-child(3) { --starter-accent: #8171a6; }
+.agent-starters button:nth-child(2) { --starter-accent: var(--running); }
+.agent-starters button:nth-child(3) { --starter-accent: var(--violet); }
 .agent-starters button:hover { border-color: color-mix(in srgb, var(--starter-accent) 65%, var(--line)); background: color-mix(in srgb, var(--starter-accent) 7%, var(--panel)); box-shadow: none; transform: none; }
 .agent-starters strong { display: flex; align-items: center; font-size: var(--text-ui); font-weight: 600; line-height: var(--leading-chat); }
 .agent-starters strong::before { color: var(--starter-accent); }
@@ -94,8 +94,8 @@
 .agent-action pre { padding: 12px; margin: 10px 0 0; max-height: 260px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--panel); font: var(--text-ui)/1.75 var(--mono); }
 .agent-action .product-actions { margin-top: 12px; }
 .agent-action .product-actions button { font-size: var(--text-ui); }
-.agent-action [data-decision="approve"] { border-color: var(--blue); background: var(--blue); color: var(--panel); }
-.agent-action [data-decision="approve"]:hover:not(:disabled) { background: var(--blue); color: var(--panel); filter: brightness(0.94); }
+.agent-action [data-decision="approve"] { border-color: var(--blue); background: var(--blue); color: var(--on-accent); }
+.agent-action [data-decision="approve"]:hover:not(:disabled) { background: var(--blue); color: var(--on-accent); filter: brightness(0.94); }
 .agent-action-history .agent-action { border-left-color: var(--line); }
 .agent-panel .agent-progress { display: flex; align-items: center; gap: 10px; margin: 20px 0 0; color: var(--blue); }
 .agent-progress::before { content: ""; width: 14px; height: 14px; flex-shrink: 0; border: 2px solid var(--line); border-top-color: var(--blue); border-radius: 50%; animation: agent-spin 1s linear infinite; }
@@ -109,7 +109,8 @@
 .agent-compose-box { padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--field); box-shadow: none; transition: border-color 140ms ease, box-shadow 140ms ease, background-color 140ms ease; }
 .agent-compose-box:focus-within { border-color: var(--blue); background: var(--panel); box-shadow: 0 0 0 3px color-mix(in srgb, var(--blue) 12%, transparent); }
 .agent-compose-box label { display: block; margin: 0 0 4px; color: var(--muted); font-size: var(--text-ui); }
-#agent-message { display: block; min-height: 52px; max-height: 160px; padding: 4px 0; border: 0; border-radius: 0; resize: none; box-shadow: none; background: transparent; color: var(--ink); font: var(--text-ui)/1.75 var(--sans); }
+/* Native content sizing ignores rows="2"; reserve two lines plus the vertical padding. */
+#agent-message { display: block; field-sizing: content; height: auto; overflow-y: auto; min-height: 52px; min-height: round(nearest, calc(2lh + 8px), 1px); max-height: 160px; padding: 4px 0; border: 0; border-radius: 0; resize: none; box-shadow: none; background: transparent; color: var(--ink); font: var(--text-ui)/1.75 var(--sans); }
 #agent-message:focus-visible { outline: 0; }
 .agent-send-row { display: flex; align-items: center; gap: 12px; margin-top: 6px; }
 .agent-send-row > small { flex: 1; color: var(--muted); font-size: var(--text-xs); }
@@ -131,10 +132,6 @@
   .agent-compose-box { padding-block: 6px; }
   .agent-send-row > small { display: none; }
   #agent-message { min-height: 32px; max-height: 48px; }
-}
-@media (prefers-color-scheme: dark) {
-  .agent-starters button:nth-child(2) { --starter-accent: #94b4de; }
-  .agent-starters button:nth-child(3) { --starter-accent: #b7a6dc; }
 }
 @media (prefers-reduced-motion: reduce) {
   .agent-progress::before { animation: none; }

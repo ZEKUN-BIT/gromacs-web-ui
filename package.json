@@ -1,14 +1,24 @@
 {
   "name": "gromacs-web-ui-frontend-tools",
   "private": true,
-  "description": "Development-only tooling for linting the browser modules; the app ships no npm dependencies.",
+  "description": "Build and check the locally shipped frontend for GROMACS Web UI.",
   "type": "module",
   "scripts": {
-    "lint": "eslint app/static/js scripts/*.mjs"
+    "build": "vite build",
+    "lint": "eslint frontend vite.config.js scripts/*.mjs"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
     "eslint": "10.14.0",
-    "globals": "17.14.0"
+    "globals": "17.14.0",
+    "vite": "8.4.0"
+  },
+  "dependencies": {
+    "@astryxdesign/core": "0.7.17",
+    "@astryxdesign/theme-neutral": "0.7.17",
+    "@stylexjs/stylex": "0.19.2",
+    "@tanstack/react-table": "9.3.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
   }
 }

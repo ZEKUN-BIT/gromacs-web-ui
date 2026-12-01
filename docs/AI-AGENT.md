@@ -105,7 +105,7 @@ AI 接口仅接受本机回环连接，并检查浏览器同源请求。这是�
 
 ### 对话前端维护
 
-`app/static/js/agent.js` 负责会话、输入草稿、操作确认与状态同步；`agent-content.js` 单独负责安全的消息展示和复制；对话布局集中在 `app/static/agent.css`。消息和操作内容未变化时保留原 DOM 节点，避免轮询打断文字选择和展开状态。切换到新建任务、任务详情或页面进入后台会暂停轮询，返回对话区后按需同步。页面初始化只读取本机配置和对话，不会自动测试连接、新建会话或发送模型请求。模型设置使用独立弹窗，普通对话在独立工作区完成。
+`frontend/controllers/agent.js` 负责会话、输入草稿、操作确认与状态同步；`frontend/components/AgentMessage.jsx` 负责消息展示和复制；对话布局集中在 `app/static/agent.css`。消息和操作内容未变化时保留原 DOM 节点，避免轮询打断文字选择和展开状态。切换到新建任务、任务详情或页面进入后台会暂停轮询，返回对话区后按需同步。页面初始化只读取本机配置和对话，不会自动测试连接、新建会话或发送模型请求。模型设置使用独立弹窗，普通对话在独立工作区完成。
 
 交互参考了 [assistant-ui 的 ThreadPrimitive](https://www.assistant-ui.com/docs/api-reference/primitives/thread)、[Vercel AI Chatbot 的消息列表](https://github.com/vercel/ai-chatbot/blob/main/components/chat/messages.tsx)与[输入组件](https://github.com/vercel/ai-chatbot/blob/main/components/ai-elements/prompt-input.tsx)，保留本项目原生 JavaScript 实现，未引入对应框架或依赖。
 

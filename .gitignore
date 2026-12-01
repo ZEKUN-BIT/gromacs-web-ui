@@ -49,7 +49,7 @@ mdout.mdp
 /docs/windows-*-python-audit.json
 /docs/windows-*-release-verification.json
 
-# Development-only frontend lint tooling.
+# Local frontend build and lint dependencies.
 node_modules/
 
 # Local research workspaces and generated outputs.
